@@ -1,36 +1,101 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Ori-Plast Lead Discovery Radar
 
-## Getting Started
+A local-first **demand-signal opportunity engine** that discovers, analyzes, verifies, enriches, scores and approves leads across **9 lead engines** — domestic live projects, recurring-demand accounts, export buyers, hydroponics, plant guards, siphonic roof drainage, suction hose, water tanks and PVCO/O-PVC — then exports qualified leads to the Ori-Plast **Lead Execution Command Center**.
 
-First, run the development server:
+> This is **not** a CRM and not the follow-up dashboard. It is the upstream lead factory:
+> **Discover (query variants) → Prequalify (free rules) → Extract → Analyze (LLM) → Evidence/Stage/Window → Score → Human review → Enrich → Approve → Export.**
+
+## v2: demand signals, not keywords
+
+A search hit is never a lead just because it contains keywords. Every qualified lead carries:
+**why-now**, product fit with evidence, project stage (21 stages), procurement window
+(immediate → 12 m+ / recurring), evidence signals with source tiers (1–4) and independence
+groups, opportunity size, decision chain (Owner → … → Procurement contact), route to market,
+and an enrichment recommendation.
+
+- **LLM analysis** (Claude `claude-haiku-4-5`, `ANTHROPIC_API_KEY`): one structured-output call
+  per extracted lead produces the full analysis document (~$0.02/lead, hard daily cap, logged
+  with real dollar cost in ConnectorLog). Without a key the pipeline falls back to conservative
+  keyword rules — rules-only leads structurally cannot reach Hot.
+- **Score = code, not LLM**: Need Likelihood /35 + Procurement Timing /25 + Commercial /20 +
+  Actionability /20, plus a bounded per-engine modifier (±8, cannot push a weak lead Hot).
+  Bands: 85+ Immediate Hot · 75+ Hot · 60+ Qualified/Nurture · 45+ Watchlist · <45 Reject.
+- **Hot gates**: ≥2 independent evidence signals, ≥1 Tier-1/2 source, confirmed product fit,
+  known window, no unresolved duplicate — otherwise the band demotes to Qualified/Nurture.
+- **Weak results never export**: research results / historical evidence are shelved as
+  dispositions, and the export has a hard disposition filter.
+
+Engine playbooks (query variant templates, prequal keywords, LLM briefings, scoring modifiers)
+live in `src/lib/engines.ts`. Run `npm test` for the scoring/gate regression suite and
+`npx tsx scripts/audit.ts` for a data-integrity audit. `MOCK_CONNECTORS=true npx tsx
+scripts/e2e-mock.ts <ENGINE> [geography]` exercises the full pipeline with zero credits.
+
+## Core principle: credit control
+
+**Discover broadly, verify cheaply, enrich selectively.**
+
+| Stage | Tool | Gate |
+|---|---|---|
+| 1. Discovery | Tavily | Query variants per run (default 4), max results per campaign (default 20) |
+| 2. Prequalify + pre-score | free (rules) | junk → rejected; no demand signal → research result |
+| 3. Extraction | Firecrawl | Prequalified + pre-score ≥ 25, not duplicate, page cap 8/run |
+| 4. Analysis | Claude LLM | Extracted page + pre-score ≥ 30, daily cap 25, rules fallback |
+| 5. Enrichment | Clay | Score ≥ 75, ≥2 independent signals + window known + product fit, daily cap 5, **user approval required** |
+| 6. Person contacts | Apollo | Score ≥ 85, Clay ran first & decision-maker still missing, daily cap 3, **user approval required** |
+| 7. Optional | Nimble | Manual only, stubbed in MVP |
+
+A lead can never consume Clay/Apollo/Nimble credits without passing relevance, product-fit, geography and duplicate checks **and** an explicit Approve click in the Enrichment Approval Queue.
+
+No auto-outreach: message drafts (emails, WhatsApp notes) are generated copy-only.
+
+## Getting started
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npx prisma migrate dev        # creates SQLite db + runs seed (20 default campaigns)
+npm run dev                   # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Environment (.env)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```
+DATABASE_URL="file:./dev.db"
+TAVILY_API_KEY=
+FIRECRAWL_API_KEY=
+CLAY_API_KEY=
+CLAY_WEBHOOK_URL=             # Clay table webhook URL (see Clay section)
+APOLLO_API_KEY=
+NIMBLE_API_KEY=
+MOCK_CONNECTORS=true          # test the full pipeline with zero credit spend
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Keys are never hardcoded or displayed — the Settings page shows presence only. With `MOCK_CONNECTORS=true` every connector returns realistic sample data; override per tool with `MOCK_TAVILY=false` etc.
 
-## Learn More
+## Manual v1 workflow
 
-To learn more about Next.js, take a look at the following resources:
+1. **Search Campaigns** → pick a campaign (10 domestic + 10 export are pre-seeded) → **Run now**.
+2. **Source Review Queue** → raw Tavily results appear pre-scored. For promising ones (score ≥ 50): **Extract (Firecrawl)** → then **Approve → Lead**. Reject/Watchlist the rest.
+3. **Domestic / Export Leads pages** → review converted leads with verified scores, product fit and priority bands (80+ Hot, 60–79 Warm, 40–59 Research More, <40 Reject/Watchlist).
+4. **Duplicate Review** → merge or dismiss fuzzy-matched duplicates (merge unions contacts and preserves all source URLs).
+5. **Enrichment Queue** → the approval queue shows why enrichment is recommended, the suggested tool and credit impact. **Approve Clay** (or Apollo for top leads) — respecting daily caps.
+6. **Contact Review** → keep or reject the contacts enrichment found.
+7. Approve leads (lead pages or lead detail) → message drafts are auto-generated (copy-only).
+8. **Approved Leads Export** → download the 23-column CSV/Excel compatible with the Lead Command Center. Exported leads flip to "Exported" status.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## What is live vs stubbed
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Connector | Status |
+|---|---|
+| **Tavily** | Live API implemented (`POST api.tavily.com/search`) + mock. Needs API-key smoke test. |
+| **Firecrawl** | Live API implemented (`POST api.firecrawl.dev/v1/scrape`) + mock. Needs API-key smoke test. |
+| **Clay** | Webhook-push integration (Clay has no general REST enrich endpoint). Outbound: POST to your Clay table webhook. Inbound: Clay HTTP-API column posts enriched contacts back to `/api/webhooks/clay` with `{ leadId, contacts: [...] }`. Fully working in mock; live needs a Clay table set up. |
+| **Apollo** | Live people-search implemented (`mixed_people/search`, restricted to the 8 target personas) + mock. Needs API-key test. |
+| **Nimble** | Deliberate stub — interface ready, manual-only, returns "not implemented" in live mode. |
 
-## Deploy on Vercel
+## Architecture
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Next.js 15 (App Router) + TypeScript + Tailwind 4**, SQLite via **Prisma 6**.
+- `src/services/` — connector layer (tavily, firecrawl, clay, apollo, nimble) + pipeline logic (scoring, productMatching, verification, deduplication, creditControl, messageGeneration, export, pipeline orchestrator).
+- `src/lib/constants.ts` — product-fit rules, priority geographies, statuses, personas, catalogue mapping.
+- Every connector call is logged to `ConnectorLog` (drives the credit dashboard and daily limits). Raw API responses are preserved on `RawSearchResult`, `SourcePage`, `EnrichmentRun` for audit.
+- Scheduling is intentionally absent in v1; campaign runs are one POST (`/api/campaigns/:id/run`), so a cron/queue can be added later without refactoring.

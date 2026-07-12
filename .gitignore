@@ -39,3 +39,14 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+certs/
+
+# local dev database
+prisma/dev.db*
+prisma/*.db
+
+# allow the env template
+!.env.example
+
+# personal Claude Code settings
+.claude/settings.local*.json

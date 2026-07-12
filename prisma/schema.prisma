@@ -1,0 +1,501 @@
+// Ori-Plast Lead Discovery Radar — data model v2 (demand-signal engine)
+// SQLite does not support Prisma enums; status-like fields are strings
+// constrained by the constants in src/lib/constants.ts
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model DiscoveryCampaign {
+  id                   String                 @id @default(cuid())
+  name                 String                 @unique
+  leadType             String // DOMESTIC | EXPORT
+  engineType           String                 @default("DOMESTIC_PROJECT") // LeadEngineType
+  geography            String
+  geographies          String? // JSON list — bundle covers several geographies
+  productCategory      String
+  customerType         String
+  queryTemplate        String // manual fallback when no variants exist
+  enabledVariantClasses String? // JSON list of QueryVariantClass; null = engine defaults
+  tool                 String                 @default("TAVILY")
+  maxResults           Int                    @default(20)
+  minScoreThreshold    Int                    @default(50)
+  status               String                 @default("ACTIVE") // ACTIVE | PAUSED | ARCHIVED
+  lastRunAt            DateTime?
+  notes                String?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  runs                 DiscoveryRun[]
+  variants             CampaignQueryVariant[]
+}
+
+model CampaignQueryVariant {
+  id              String            @id @default(cuid())
+  campaignId      String
+  campaign        DiscoveryCampaign @relation(fields: [campaignId], references: [id])
+  variantClass    String // QueryVariantClass (14)
+  query           String // may contain {year} substituted at run time
+  geography       String
+  productCategory String?
+  engineType      String
+  status          String            @default("ACTIVE") // ACTIVE | PAUSED
+  lastRunAt       DateTime?
+  timesRun        Int               @default(0)
+  resultCount     Int               @default(0)
+  createdAt       DateTime          @default(now())
+  results         RawSearchResult[]
+
+  @@unique([campaignId, variantClass, geography])
+}
+
+model DiscoveryRun {
+  id          String            @id @default(cuid())
+  campaignId  String
+  campaign    DiscoveryCampaign @relation(fields: [campaignId], references: [id])
+  startedAt   DateTime          @default(now())
+  finishedAt  DateTime?
+  status      String            @default("RUNNING") // RUNNING | COMPLETED | FAILED
+  resultCount Int               @default(0)
+  error       String?
+  results     RawSearchResult[]
+}
+
+model RawSearchResult {
+  id                String                @id @default(cuid())
+  runId             String
+  run               DiscoveryRun          @relation(fields: [runId], references: [id])
+  variantId         String?
+  variant           CampaignQueryVariant? @relation(fields: [variantId], references: [id])
+  query             String
+  tool              String                @default("TAVILY")
+  title             String
+  url               String
+  snippet           String?
+  rawJson           String? // full raw API response item, for audit
+  discoveredAt      DateTime              @default(now())
+  // NEW | EXTRACTED | CONVERTED | REJECTED | WATCHLIST | SKIPPED_LOW_SCORE |
+  // DUPLICATE | RESEARCH_RESULT | HISTORICAL_EVIDENCE
+  processingStatus  String                @default("NEW")
+  engineType        String?
+  prequalified      Boolean               @default(false)
+  prequalReasons    String? // JSON list
+  sourceTier        Int                   @default(4) // 1–4 from SOURCE_TIER_RULES
+  preScore          Int                   @default(0)
+  preScoreBreakdown String? // JSON rationale
+  relevanceReason   String?
+  productMatch      String? // JSON list of matched categories
+  duplicateRisk     String                @default("NONE") // NONE | LOW | MEDIUM | HIGH
+  sourcePages       SourcePage[]
+  lead              DiscoveredLead?
+}
+
+model SourcePage {
+  id                String          @id @default(cuid())
+  rawResultId       String
+  rawResult         RawSearchResult @relation(fields: [rawResultId], references: [id])
+  url               String
+  extractedText     String?
+  summary           String?
+  extractedContacts String? // JSON: emails/phones/names found on page
+  firecrawlRawJson  String?
+  extractedAt       DateTime        @default(now())
+  status            String          @default("EXTRACTED") // EXTRACTED | FAILED
+  error             String?
+}
+
+model Company {
+  id          String           @id @default(cuid())
+  name        String
+  domain      String?
+  website     String?
+  industry    String?
+  country     String?
+  state       String?
+  city        String?
+  phone       String?
+  email       String?
+  linkedinUrl String?
+  description String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  contacts    Contact[]
+  leads       DiscoveredLead[]
+  triggers    TriggerEvent[]
+}
+
+model DiscoveredLead {
+  id                  String           @id @default(cuid())
+  rawResultId         String?          @unique
+  rawResult           RawSearchResult? @relation(fields: [rawResultId], references: [id])
+  companyId           String?
+  company             Company?         @relation(fields: [companyId], references: [id])
+  leadType            String // DOMESTIC | EXPORT
+  engineType          String           @default("DOMESTIC_PROJECT") // primary LeadEngineType
+  engineTypes         String? // JSON list incl. secondary classifications
+  engineData          String? // JSON: engine-specific extras (roofAreaSqm, saplingCount, …)
+  projectName         String?
+  projectType         String?
+  projectStage        String           @default("UNKNOWN") // ProjectStage (21 + UNKNOWN)
+  stageConfidence     Float            @default(0)
+  buyerType           String?
+  country             String?
+  state               String?
+  city                String?
+  productFit          String? // JSON list of Ori-Plast product categories (denormalized)
+  estimatedValue      String?
+  sourceUrls          String? // JSON list — all source URLs preserved across merges
+  contactUrl          String?
+  phone               String?
+  email               String?
+  relevantPerson      String?
+  extractedSummary    String?
+  verificationNotes   String?
+  whyNow              String?
+  routeToMarket       String           @default("UNKNOWN") // RouteToMarket
+  overallConfidence   Float            @default(0.5)
+  procurementWindow   String           @default("UNKNOWN") // ProcurementWindow
+  windowConfidence    Float            @default(0)
+  windowStartEstimate String?
+  windowEndEstimate   String?
+  windowRationale     String?
+  opportunitySizeBand String           @default("UNKNOWN") // HIGH | MEDIUM | LOW | UNKNOWN
+  opportunityValueText String?
+  opportunityRationale String?
+  evidenceCount       Int              @default(0)
+  independentSignalGroups Int          @default(0)
+  tier12SignalCount   Int              @default(0)
+  llmStatus           String           @default("NOT_RUN") // NOT_RUN | ANALYZED | RULES_ONLY | FAILED | SKIPPED
+  disposition         String           @default("LEAD_CANDIDATE") // LEAD_CANDIDATE | RESEARCH_RESULT | WATCHLIST_ONLY | HISTORICAL_EVIDENCE
+  status              String           @default("NEW_DISCOVERY")
+  enrichmentStatus    String           @default("NOT_STARTED") // NOT_STARTED | QUEUED | IN_PROGRESS | ENRICHED | FAILED
+  clayStatus          String           @default("NOT_RUN") // NOT_RUN | PENDING_CALLBACK | ENRICHED | FAILED | SKIPPED
+  apolloStatus        String           @default("NOT_RUN")
+  nimbleStatus        String           @default("NOT_RUN")
+  enrichmentPriority  String           @default("DO_NOT_ENRICH") // ENRICH_NOW | ENRICH_LATER | DO_NOT_ENRICH | MANUAL_REVIEW
+  enrichmentReason    String?
+  score               Int              @default(0)
+  priorityBand        String           @default("REJECT") // IMMEDIATE_HOT | HOT | QUALIFIED_NURTURE | WATCHLIST | REJECT
+  duplicateConfidence String           @default("NONE") // NONE | LOW | MEDIUM | HIGH
+  nextAction          String?
+  suggestedCatalogues String? // JSON list
+  rawData             String? // JSON blob for audit
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  contacts            Contact[]
+  scores              LeadScore[]
+  approvals           ApprovalDecision[]
+  enrichmentRuns      EnrichmentRun[]
+  messageDrafts       MessageDraft[]
+  attachments         RecommendedAttachment[]
+  duplicatesA         DuplicateCandidate[]    @relation("leadA")
+  duplicatesB         DuplicateCandidate[]    @relation("leadB")
+  exportItems         ExportBatchItem[]
+  evidenceSignals     EvidenceSignal[]
+  stageHistory        ProjectStageHistory[]
+  decisionChain       DecisionChainMember[]
+  productOpportunities ProductOpportunity[]
+  triggerEvents       TriggerEvent[]
+  historicalRequirements HistoricalRequirement[]
+  accountProfile      AccountDemandProfile?
+  pilotOpportunities  PilotOpportunity[]
+}
+
+model EvidenceSignal {
+  id                     String         @id @default(cuid())
+  leadId                 String
+  lead                   DiscoveredLead @relation(fields: [leadId], references: [id])
+  signalType             String // SignalType (~29 values)
+  title                  String
+  description            String?
+  sourceUrl              String?
+  sourceDomain           String?
+  sourceDate             String? // as found on page; may be fuzzy ("Q3 2026")
+  sourceTier             Int            @default(4) // 1–4
+  reliabilityScore       Int            @default(50) // 0–100
+  whatItProves           String?
+  productRelevance       String         @default("NONE") // HIGH | MEDIUM | LOW | NONE
+  stageRelevance         String         @default("NONE")
+  timingRelevance        String         @default("NONE")
+  companyRelevance       String         @default("NONE")
+  confidence             Float          @default(0.5)
+  independentSignalGroup String? // signals sharing a group are NOT independent
+  extractedBy            String         @default("RULES") // RULES | LLM | MANUAL
+  status                 String         @default("ACTIVE") // ACTIVE | DISMISSED | VERIFIED
+  createdAt              DateTime       @default(now())
+
+  @@index([leadId])
+}
+
+model ProjectStageHistory {
+  id               String         @id @default(cuid())
+  leadId           String
+  lead             DiscoveredLead @relation(fields: [leadId], references: [id])
+  stage            String // ProjectStage
+  previousStage    String?
+  source           String         @default("RULES") // LLM | RULES | MANUAL
+  confidence       Float          @default(0.5)
+  evidenceSignalId String?
+  note             String?
+  changedAt        DateTime       @default(now())
+
+  @@index([leadId])
+}
+
+model DecisionChainMember {
+  id                     String         @id @default(cuid())
+  leadId                 String
+  lead                   DiscoveredLead @relation(fields: [leadId], references: [id])
+  role                   String // DecisionChainRole (9-level hierarchy)
+  orgName                String?
+  personName             String?
+  title                  String?
+  contactId              String?
+  influence              String         @default("MEDIUM") // HIGH | MEDIUM | LOW
+  identified             Boolean        @default(false) // named person/org confirmed
+  sourceEvidenceSignalId String?
+  extractedBy            String         @default("RULES") // RULES | LLM | MANUAL
+  createdAt              DateTime       @default(now())
+
+  @@index([leadId])
+}
+
+model ProductOpportunity {
+  id                     String         @id @default(cuid())
+  leadId                 String
+  lead                   DiscoveredLead @relation(fields: [leadId], references: [id])
+  productCategory        String
+  subcategory            String?
+  estQuantityText        String?
+  estValueBand           String         @default("UNKNOWN") // HIGH | MEDIUM | LOW | UNKNOWN
+  estValueText           String?
+  confidence             String         @default("MEDIUM") // HIGH | MEDIUM | LOW
+  timing                 String? // ProcurementWindow
+  technicalRequirements  String?
+  catalogueName          String?
+  competitorBrand        String?
+  conversionOpportunity  Boolean        @default(false)
+  conversionNotes        String?
+  sourceEvidenceSignalId String?
+  extractedBy            String         @default("RULES")
+  createdAt              DateTime       @default(now())
+
+  @@index([leadId])
+}
+
+model TriggerEvent {
+  id               String          @id @default(cuid())
+  leadId           String?
+  lead             DiscoveredLead? @relation(fields: [leadId], references: [id])
+  companyId        String?
+  company          Company?        @relation(fields: [companyId], references: [id])
+  engineType       String
+  triggerType      String // SignalType subset (time-events)
+  title            String
+  description      String?
+  sourceUrl        String?
+  detectedAt       DateTime        @default(now())
+  eventDate        String?
+  status           String          @default("NEW") // NEW | REVIEWED | ACTIONED | DISMISSED
+  evidenceSignalId String?
+
+  @@index([leadId])
+}
+
+model HistoricalRequirement {
+  id              String         @id @default(cuid())
+  leadId          String
+  lead            DiscoveredLead @relation(fields: [leadId], references: [id])
+  productCategory String?
+  description     String
+  sourceUrl       String?
+  sourceDate      String?
+  quantityText    String?
+  isRecurring     Boolean        @default(false)
+  extractedBy     String         @default("RULES")
+  createdAt       DateTime       @default(now())
+
+  @@index([leadId])
+}
+
+model AccountDemandProfile {
+  id                   String         @id @default(cuid())
+  leadId               String         @unique
+  lead                 DiscoveredLead @relation(fields: [leadId], references: [id])
+  accountType          String // STRATEGIC | PROJECT | DEALER | CONTRACTOR | DISTRIBUTOR | MAINTENANCE
+  demandFrequency      String         @default("UNKNOWN") // ONE_TIME | PERIODIC | CONTINUOUS | SEASONAL | UNKNOWN
+  productBreadth       String? // JSON list of product categories
+  repeatPotential      String         @default("UNKNOWN") // HIGH | MEDIUM | LOW | UNKNOWN
+  annualDemandEstimate String?
+  rationale            String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+}
+
+model PilotOpportunity {
+  id          String         @id @default(cuid())
+  leadId      String
+  lead        DiscoveredLead @relation(fields: [leadId], references: [id])
+  engineType  String
+  pilotType   String // e.g. "Trial order", "Sample kit", "Demo installation"
+  description String?
+  status      String         @default("PROPOSED") // PROPOSED | APPROVED | DECLINED
+  createdAt   DateTime       @default(now())
+
+  @@index([leadId])
+}
+
+model LookalikeSeedAccount {
+  id          String   @id @default(cuid())
+  name        String
+  domain      String?
+  geography   String?
+  products    String? // JSON list
+  accountType String?
+  notes       String?
+  uploadedAt  DateTime @default(now())
+}
+
+model Contact {
+  id              String          @id @default(cuid())
+  companyId       String?
+  company         Company?        @relation(fields: [companyId], references: [id])
+  leadId          String?
+  lead            DiscoveredLead? @relation(fields: [leadId], references: [id])
+  name            String
+  title           String?
+  personaCategory String          @default("OTHER")
+  email           String?
+  emailConfidence String? // HIGH | MEDIUM | LOW | UNVERIFIED
+  phone           String?
+  linkedinUrl     String?
+  sourceTool      String? // CLAY | APOLLO | NIMBLE | FIRECRAWL | MANUAL
+  outreachType    String? // recommended outreach type
+  status          String          @default("PENDING") // PENDING | KEPT | REJECTED
+  createdAt       DateTime        @default(now())
+}
+
+model EnrichmentRun {
+  id           String             @id @default(cuid())
+  leadId       String
+  lead         DiscoveredLead     @relation(fields: [leadId], references: [id])
+  tool         String // CLAY | APOLLO | NIMBLE
+  inputPayload String? // JSON: company/domain/personas sent
+  outputJson   String? // raw JSON response
+  contactCount Int                @default(0)
+  success      Boolean            @default(false)
+  errorMessage String?
+  creditCost   Float?
+  createdAt    DateTime           @default(now())
+  results      EnrichmentResult[]
+}
+
+model EnrichmentResult {
+  id         String        @id @default(cuid())
+  runId      String
+  run        EnrichmentRun @relation(fields: [runId], references: [id])
+  resultType String // COMPANY | CONTACT | EMAIL | PHONE | PROFILE
+  data       String // JSON
+  createdAt  DateTime      @default(now())
+}
+
+model LeadScore {
+  id                       String         @id @default(cuid())
+  leadId                   String
+  lead                     DiscoveredLead @relation(fields: [leadId], references: [id])
+  scoreType                String // PRE | VERIFIED
+  total                    Int
+  needLikelihood           Int            @default(0) // /35
+  procurementTiming        Int            @default(0) // /25
+  commercialAttractiveness Int            @default(0) // /20
+  actionability            Int            @default(0) // /20
+  engineModifier           Int            @default(0) // clamped ±8
+  engineModifierRationale  String?
+  subcomponents            String? // JSON: all 12 subcomponents + reasons
+  confidence               Float          @default(0.5)
+  rationale                String? // JSON string[]
+  scoredAt                 DateTime       @default(now())
+
+  @@index([leadId])
+}
+
+model ApprovalDecision {
+  id        String         @id @default(cuid())
+  leadId    String
+  lead      DiscoveredLead @relation(fields: [leadId], references: [id])
+  decision  String // APPROVE | REJECT | WATCHLIST | QUALIFY | ENRICH_APPROVE | ENRICH_SKIP | MERGE_APPROVE | MERGE_DISMISS
+  reason    String?
+  decidedAt DateTime       @default(now())
+}
+
+model ExportBatch {
+  id        String            @id @default(cuid())
+  format    String // CSV | XLSX
+  leadCount Int
+  fileName  String
+  createdAt DateTime          @default(now())
+  items     ExportBatchItem[]
+}
+
+model ExportBatchItem {
+  id      String         @id @default(cuid())
+  batchId String
+  batch   ExportBatch    @relation(fields: [batchId], references: [id])
+  leadId  String
+  lead    DiscoveredLead @relation(fields: [leadId], references: [id])
+}
+
+model ConnectorLog {
+  id             String   @id @default(cuid())
+  tool           String // TAVILY | FIRECRAWL | LLM | CLAY | APOLLO | NIMBLE
+  action         String
+  requestSummary String?
+  success        Boolean  @default(false)
+  error          String?
+  httpStatus     Int?
+  durationMs     Int?
+  creditCost     Float    @default(1)
+  mock           Boolean  @default(false)
+  createdAt      DateTime @default(now())
+}
+
+model DuplicateCandidate {
+  id            String         @id @default(cuid())
+  leadAId       String
+  leadA         DiscoveredLead @relation("leadA", fields: [leadAId], references: [id])
+  leadBId       String
+  leadB         DiscoveredLead @relation("leadB", fields: [leadBId], references: [id])
+  matchedFields String // JSON list of which fields matched
+  confidence    String // HIGH | MEDIUM | LOW
+  resolution    String         @default("PENDING") // PENDING | MERGED | DISMISSED
+  createdAt     DateTime       @default(now())
+}
+
+model MessageDraft {
+  id          String         @id @default(cuid())
+  leadId      String
+  lead        DiscoveredLead @relation(fields: [leadId], references: [id])
+  messageType String // INTERNAL_SALES_NOTE | EXPORT_INTRO_EMAIL | DOMESTIC_OUTREACH_EMAIL | WHATSAPP_RSM_NOTE | PROCUREMENT_REQUEST | FOLLOW_UP
+  subject     String?
+  body        String
+  createdAt   DateTime       @default(now())
+}
+
+model RecommendedAttachment {
+  id            String         @id @default(cuid())
+  leadId        String
+  lead          DiscoveredLead @relation(fields: [leadId], references: [id])
+  catalogueName String
+  reason        String?
+}
+
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

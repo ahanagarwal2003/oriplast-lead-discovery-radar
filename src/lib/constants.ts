@@ -1,0 +1,658 @@
+// Domain constants for the Ori-Plast Lead Discovery Radar.
+// SQLite has no enums, so every status-like string in the DB is constrained here.
+
+export const LEAD_TYPES = ["DOMESTIC", "EXPORT"] as const;
+export type LeadType = (typeof LEAD_TYPES)[number];
+
+export const LEAD_STATUSES = [
+  "NEW_DISCOVERY",
+  "NEEDS_SOURCE_EXTRACTION",
+  "NEEDS_VERIFICATION",
+  "NEEDS_ENRICHMENT",
+  "ENRICHMENT_IN_PROGRESS",
+  "ENRICHED",
+  "QUALIFIED",
+  "APPROVED_FOR_OUTREACH",
+  "REJECTED",
+  "WATCHLIST",
+  "EXPORTED",
+] as const;
+export type LeadStatus = (typeof LEAD_STATUSES)[number];
+
+export const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
+  NEW_DISCOVERY: "New Discovery",
+  NEEDS_SOURCE_EXTRACTION: "Needs Source Extraction",
+  NEEDS_VERIFICATION: "Needs Verification",
+  NEEDS_ENRICHMENT: "Needs Enrichment",
+  ENRICHMENT_IN_PROGRESS: "Enrichment In Progress",
+  ENRICHED: "Enriched",
+  QUALIFIED: "Qualified",
+  APPROVED_FOR_OUTREACH: "Approved for Outreach",
+  REJECTED: "Rejected",
+  WATCHLIST: "Watchlist",
+  EXPORTED: "Exported to Lead Command Center",
+};
+
+// ------------------------------------------------------------- Lead engines
+
+export const LEAD_ENGINE_TYPES = [
+  "DOMESTIC_PROJECT",
+  "RECURRING_ACCOUNT",
+  "EXPORT_BUYER",
+  "HYDROPONICS",
+  "PLANT_GUARD",
+  "SIPHONIC_DRAINAGE",
+  "SUCTION_HOSE",
+  "TANKS",
+  "PVCO",
+] as const;
+export type LeadEngineType = (typeof LEAD_ENGINE_TYPES)[number];
+
+export const LEAD_ENGINE_LABELS: Record<LeadEngineType, string> = {
+  DOMESTIC_PROJECT: "Domestic Live Projects",
+  RECURRING_ACCOUNT: "Recurring-Demand Accounts",
+  EXPORT_BUYER: "Export Buyers & Distributors",
+  HYDROPONICS: "Hydroponics",
+  PLANT_GUARD: "Plant & Sapling Guards",
+  SIPHONIC_DRAINAGE: "Siphonic Roof Drainage",
+  SUCTION_HOSE: "Suction Hose",
+  TANKS: "Water Tanks",
+  PVCO: "PVCO / O-PVC Pipes",
+};
+
+// ------------------------------------------------------------- Priority bands
+
+export const PRIORITY_BANDS = ["IMMEDIATE_HOT", "HOT", "QUALIFIED_NURTURE", "WATCHLIST", "REJECT"] as const;
+export type PriorityBand = (typeof PRIORITY_BANDS)[number];
+
+export const PRIORITY_BAND_LABELS: Record<PriorityBand, string> = {
+  IMMEDIATE_HOT: "Immediate Hot",
+  HOT: "Hot",
+  QUALIFIED_NURTURE: "Qualified / Nurture",
+  WATCHLIST: "Watchlist",
+  REJECT: "Reject",
+};
+
+export function priorityBandForScore(score: number): PriorityBand {
+  if (score >= 85) return "IMMEDIATE_HOT";
+  if (score >= 75) return "HOT";
+  if (score >= 60) return "QUALIFIED_NURTURE";
+  if (score >= 45) return "WATCHLIST";
+  return "REJECT";
+}
+
+// ------------------------------------------------------------- Project stages
+
+export const PROJECT_STAGES = [
+  "ANNOUNCED",
+  "LAND_ACQUIRED",
+  "APPROVAL_PENDING",
+  "ENVIRONMENTAL_CLEARANCE",
+  "DESIGN_STAGE",
+  "CONSULTANT_APPOINTED",
+  "TENDERING",
+  "MAIN_CONTRACTOR_APPOINTED",
+  "MOBILISATION",
+  "FOUNDATION",
+  "CIVIL_CONSTRUCTION",
+  "SUPERSTRUCTURE",
+  "ROOFING_ENVELOPE",
+  "MEP_TENDERING",
+  "MEP_CONTRACTOR_APPOINTED",
+  "PLUMBING_DRAINAGE_INSTALLATION",
+  "UTILITY_INSTALLATION",
+  "FINISHING",
+  "TESTING_COMMISSIONING",
+  "OPERATIONAL_EXPANSION",
+  "MAINTENANCE_REPLACEMENT",
+  "UNKNOWN",
+] as const;
+export type ProjectStage = (typeof PROJECT_STAGES)[number];
+
+export const PROJECT_STAGE_LABELS: Record<ProjectStage, string> = {
+  ANNOUNCED: "Announced",
+  LAND_ACQUIRED: "Land Acquired",
+  APPROVAL_PENDING: "Approval Pending",
+  ENVIRONMENTAL_CLEARANCE: "Environmental Clearance",
+  DESIGN_STAGE: "Design Stage",
+  CONSULTANT_APPOINTED: "Consultant Appointed",
+  TENDERING: "Tendering",
+  MAIN_CONTRACTOR_APPOINTED: "Main Contractor Appointed",
+  MOBILISATION: "Mobilisation",
+  FOUNDATION: "Foundation",
+  CIVIL_CONSTRUCTION: "Civil Construction",
+  SUPERSTRUCTURE: "Superstructure",
+  ROOFING_ENVELOPE: "Roofing & Envelope",
+  MEP_TENDERING: "MEP Tendering",
+  MEP_CONTRACTOR_APPOINTED: "MEP Contractor Appointed",
+  PLUMBING_DRAINAGE_INSTALLATION: "Plumbing & Drainage Installation",
+  UTILITY_INSTALLATION: "Utility Installation",
+  FINISHING: "Finishing",
+  TESTING_COMMISSIONING: "Testing & Commissioning",
+  OPERATIONAL_EXPANSION: "Operational Expansion",
+  MAINTENANCE_REPLACEMENT: "Maintenance & Replacement",
+  UNKNOWN: "Unknown",
+};
+
+// Stages with the strongest procurement-timing scores (spec list).
+export const STRONG_TIMING_STAGES: ProjectStage[] = [
+  "MAIN_CONTRACTOR_APPOINTED",
+  "MOBILISATION",
+  "CIVIL_CONSTRUCTION",
+  "SUPERSTRUCTURE",
+  "ROOFING_ENVELOPE",
+  "MEP_TENDERING",
+  "MEP_CONTRACTOR_APPOINTED",
+  "PLUMBING_DRAINAGE_INSTALLATION",
+  "UTILITY_INSTALLATION",
+  "OPERATIONAL_EXPANSION",
+  "MAINTENANCE_REPLACEMENT",
+];
+
+// Keyword rules used by the free (non-LLM) stage-inference fallback.
+export const STAGE_KEYWORD_RULES: { stage: ProjectStage; keywords: string[] }[] = [
+  { stage: "PLUMBING_DRAINAGE_INSTALLATION", keywords: ["plumbing installation", "drainage installation", "plumbing work underway", "plumbing package awarded"] },
+  { stage: "MEP_CONTRACTOR_APPOINTED", keywords: ["mep contractor appointed", "mep contract awarded", "mep package awarded"] },
+  { stage: "MEP_TENDERING", keywords: ["mep tender", "mep tendering", "mep packages will be tendered", "plumbing package", "mep bids"] },
+  { stage: "ROOFING_ENVELOPE", keywords: ["roofing work", "roof installation", "roofing package", "roof sheeting", "cladding work"] },
+  { stage: "SUPERSTRUCTURE", keywords: ["superstructure", "structural work", "slab casting", "tower rising"] },
+  { stage: "CIVIL_CONSTRUCTION", keywords: ["under construction", "construction underway", "civil work", "construction phase", "enters construction"] },
+  { stage: "FOUNDATION", keywords: ["foundation work", "piling", "excavation started", "groundbreaking"] },
+  { stage: "MOBILISATION", keywords: ["mobilisation", "mobilization", "site mobilised", "work to begin", "construction to begin"] },
+  { stage: "MAIN_CONTRACTOR_APPOINTED", keywords: ["contractor appointed", "contract awarded", "epc awarded", "awarded to", "contractor selected", "contracts being finalised", "contracts being finalized"] },
+  { stage: "TENDERING", keywords: ["tender floated", "tendering", "invited bids", "rfp issued", "bids invited"] },
+  { stage: "CONSULTANT_APPOINTED", keywords: ["consultant appointed", "architect appointed", "pmc appointed", "design consultant", "mep consultant is"] },
+  { stage: "DESIGN_STAGE", keywords: ["design stage", "design underway", "detailed design", "mep design"] },
+  { stage: "ENVIRONMENTAL_CLEARANCE", keywords: ["environmental clearance", "ec granted", "environment ministry approval"] },
+  { stage: "APPROVAL_PENDING", keywords: ["approval pending", "awaiting approval", "seeking clearance", "units approved", "project approved", "approval granted"] },
+  { stage: "LAND_ACQUIRED", keywords: ["land acquired", "land allotted", "acquired land", "land parcel"] },
+  { stage: "TESTING_COMMISSIONING", keywords: ["commissioning", "testing and commissioning", "trial run"] },
+  { stage: "OPERATIONAL_EXPANSION", keywords: ["expansion of", "capacity expansion", "expanding its", "adding a new line", "brownfield expansion"] },
+  { stage: "MAINTENANCE_REPLACEMENT", keywords: ["replacement of", "refurbishment", "retrofit", "maintenance contract"] },
+  { stage: "ANNOUNCED", keywords: ["announced", "plans to build", "to set up", "proposed", "will build"] },
+];
+
+// ------------------------------------------------------- Procurement windows
+
+export const PROCUREMENT_WINDOWS = [
+  "IMMEDIATE",
+  "NEAR_TERM",
+  "MEDIUM_TERM",
+  "FORWARD",
+  "LONG_TERM",
+  "RECURRING",
+  "UNKNOWN",
+] as const;
+export type ProcurementWindow = (typeof PROCUREMENT_WINDOWS)[number];
+
+export const PROCUREMENT_WINDOW_LABELS: Record<ProcurementWindow, string> = {
+  IMMEDIATE: "Immediate (0–30 days)",
+  NEAR_TERM: "Near term (31–90 days)",
+  MEDIUM_TERM: "Medium term (3–6 months)",
+  FORWARD: "Forward pipeline (6–12 months)",
+  LONG_TERM: "Long term (12+ months)",
+  RECURRING: "Recurring",
+  UNKNOWN: "Unknown",
+};
+
+// Default window inferred from a project stage (rules fallback; LLM can override).
+export const STAGE_TO_WINDOW: Record<ProjectStage, ProcurementWindow> = {
+  ANNOUNCED: "LONG_TERM",
+  LAND_ACQUIRED: "LONG_TERM",
+  APPROVAL_PENDING: "LONG_TERM",
+  ENVIRONMENTAL_CLEARANCE: "FORWARD",
+  DESIGN_STAGE: "FORWARD",
+  CONSULTANT_APPOINTED: "FORWARD",
+  TENDERING: "MEDIUM_TERM",
+  MAIN_CONTRACTOR_APPOINTED: "MEDIUM_TERM",
+  MOBILISATION: "NEAR_TERM",
+  FOUNDATION: "MEDIUM_TERM",
+  CIVIL_CONSTRUCTION: "NEAR_TERM",
+  SUPERSTRUCTURE: "NEAR_TERM",
+  ROOFING_ENVELOPE: "IMMEDIATE",
+  MEP_TENDERING: "NEAR_TERM",
+  MEP_CONTRACTOR_APPOINTED: "IMMEDIATE",
+  PLUMBING_DRAINAGE_INSTALLATION: "IMMEDIATE",
+  UTILITY_INSTALLATION: "IMMEDIATE",
+  FINISHING: "IMMEDIATE",
+  TESTING_COMMISSIONING: "NEAR_TERM",
+  OPERATIONAL_EXPANSION: "NEAR_TERM",
+  MAINTENANCE_REPLACEMENT: "RECURRING",
+  UNKNOWN: "UNKNOWN",
+};
+
+// ------------------------------------------------------------ Evidence model
+
+export const SIGNAL_TYPES = [
+  "PROJECT_ANNOUNCEMENT",
+  "APPROVAL",
+  "ENVIRONMENTAL_CLEARANCE",
+  "LAND_ACQUISITION",
+  "CONTRACTOR_AWARD",
+  "CONSULTANT_APPOINTMENT",
+  "CONSTRUCTION_PROGRESS",
+  "ROOFING_PROGRESS",
+  "MEP_AWARD",
+  "PLUMBING_AWARD",
+  "PROCUREMENT_NOTICE",
+  "VENDOR_REGISTRATION",
+  "JOB_POSTING",
+  "COMPANY_EXPANSION",
+  "NEW_BRANCH",
+  "FUNDING",
+  "IMPORT_EVIDENCE",
+  "DISTRIBUTOR_PRODUCT_LISTING",
+  "COMPETITOR_BRAND_LISTING",
+  "PAST_PROJECT",
+  "MAINTENANCE_CONTRACT",
+  "PLANTATION_ACTIVITY",
+  "SAPLING_PROCUREMENT",
+  "GREENHOUSE_PROJECT",
+  "HYDROPONIC_EXPANSION",
+  "PUMP_IRRIGATION_ACTIVITY",
+  "WATER_INFRASTRUCTURE_PROJECT",
+  "PRODUCT_REQUIREMENT",
+  "OTHER",
+] as const;
+export type SignalType = (typeof SIGNAL_TYPES)[number];
+
+export const SIGNAL_TYPE_LABELS: Record<SignalType, string> = {
+  PROJECT_ANNOUNCEMENT: "Project Announcement",
+  APPROVAL: "Approval",
+  ENVIRONMENTAL_CLEARANCE: "Environmental Clearance",
+  LAND_ACQUISITION: "Land Acquisition",
+  CONTRACTOR_AWARD: "Contractor Award",
+  CONSULTANT_APPOINTMENT: "Consultant Appointment",
+  CONSTRUCTION_PROGRESS: "Construction Progress",
+  ROOFING_PROGRESS: "Roofing Progress",
+  MEP_AWARD: "MEP Award",
+  PLUMBING_AWARD: "Plumbing Award",
+  PROCUREMENT_NOTICE: "Procurement Notice",
+  VENDOR_REGISTRATION: "Vendor Registration",
+  JOB_POSTING: "Job Posting",
+  COMPANY_EXPANSION: "Company Expansion",
+  NEW_BRANCH: "New Branch",
+  FUNDING: "Funding",
+  IMPORT_EVIDENCE: "Import Evidence",
+  DISTRIBUTOR_PRODUCT_LISTING: "Distributor Product Listing",
+  COMPETITOR_BRAND_LISTING: "Competitor Brand Listing",
+  PAST_PROJECT: "Past Project",
+  MAINTENANCE_CONTRACT: "Maintenance Contract",
+  PLANTATION_ACTIVITY: "Plantation Activity",
+  SAPLING_PROCUREMENT: "Sapling Procurement",
+  GREENHOUSE_PROJECT: "Greenhouse Project",
+  HYDROPONIC_EXPANSION: "Hydroponic Expansion",
+  PUMP_IRRIGATION_ACTIVITY: "Pump/Irrigation Activity",
+  WATER_INFRASTRUCTURE_PROJECT: "Water Infrastructure Project",
+  PRODUCT_REQUIREMENT: "Product Requirement",
+  OTHER: "Other",
+};
+
+// Signal types that count as an explicit product/project requirement (NeedLikelihood).
+export const EXPLICIT_NEED_SIGNAL_TYPES: SignalType[] = [
+  "PROCUREMENT_NOTICE",
+  "VENDOR_REGISTRATION",
+  "MEP_AWARD",
+  "PLUMBING_AWARD",
+  "PRODUCT_REQUIREMENT",
+  "DISTRIBUTOR_PRODUCT_LISTING",
+  "SAPLING_PROCUREMENT",
+];
+
+export const RELEVANCE_LEVELS = ["HIGH", "MEDIUM", "LOW", "NONE"] as const;
+export type RelevanceLevel = (typeof RELEVANCE_LEVELS)[number];
+
+export const EVIDENCE_STATUSES = ["ACTIVE", "DISMISSED", "VERIFIED"] as const;
+
+// ---------------------------------------------------------- Source reliability
+
+// Tier 1: official/owner/government · Tier 2: contractor/consultant/industry
+// Tier 3: reputable media · Tier 4: aggregators/directories (default).
+export const SOURCE_TIER_RULES: { tier: 1 | 2 | 3 | 4; baseReliability: number; patterns: string[] }[] = [
+  { tier: 1, baseReliability: 90, patterns: [".gov.", ".gov/", ".nic.in", "rera", "sebi", "bseindia", "nseindia", "environmentclearance", "gem.gov", "eprocure"] },
+  { tier: 3, baseReliability: 65, patterns: ["economictimes", "business-standard", "livemint", "constructionworld", "moneycontrol", "thehindu", "timesofindia", "hindustantimes", "constructionweek", "zawya", "gulfnews", "khaleejtimes", "reuters", "bloomberg"] },
+  { tier: 4, baseReliability: 35, patterns: ["indiamart", "justdial", "tradeindia", "alibaba", "exportersindia", "yellowpages", "sulekha", "facebook.com", "instagram.com", "youtube.com", "pinterest", "quora", "reddit"] },
+];
+
+export function sourceTierForUrl(url: string | null | undefined): { tier: 1 | 2 | 3 | 4; baseReliability: number } {
+  if (!url) return { tier: 4, baseReliability: 35 };
+  const lower = url.toLowerCase();
+  for (const rule of SOURCE_TIER_RULES) {
+    if (rule.patterns.some((p) => lower.includes(p))) return { tier: rule.tier, baseReliability: rule.baseReliability };
+  }
+  // Company/contractor/consultant own websites default to Tier 2.
+  return { tier: 2, baseReliability: 55 };
+}
+
+// ---------------------------------------------------------- Decision chain
+
+export const DECISION_CHAIN_ROLES = [
+  "OWNER_DEVELOPER",
+  "ARCHITECT",
+  "PMC",
+  "MEP_CONSULTANT",
+  "EPC",
+  "MAIN_CONTRACTOR",
+  "SPECIALIST_CONTRACTOR",
+  "DISTRIBUTOR_DEALER",
+  "PROCUREMENT_CONTACT",
+] as const;
+export type DecisionChainRole = (typeof DECISION_CHAIN_ROLES)[number];
+
+export const DECISION_CHAIN_ROLE_LABELS: Record<DecisionChainRole, string> = {
+  OWNER_DEVELOPER: "Owner / Developer",
+  ARCHITECT: "Architect",
+  PMC: "PMC",
+  MEP_CONSULTANT: "MEP Consultant",
+  EPC: "EPC Contractor",
+  MAIN_CONTRACTOR: "Main Contractor",
+  SPECIALIST_CONTRACTOR: "Specialist Contractor",
+  DISTRIBUTOR_DEALER: "Distributor / Dealer",
+  PROCUREMENT_CONTACT: "Procurement Contact",
+};
+
+export const ROUTE_TO_MARKET_VALUES = ["DIRECT", "DISTRIBUTOR", "DEALER", "EPC_PARTNER", "EXPORT_PARTNER", "CONSULTANT_SPEC", "UNKNOWN"] as const;
+export type RouteToMarket = (typeof ROUTE_TO_MARKET_VALUES)[number];
+
+export const ROUTE_TO_MARKET_LABELS: Record<RouteToMarket, string> = {
+  DIRECT: "Direct to owner/project",
+  DISTRIBUTOR: "Via distributor",
+  DEALER: "Via dealer network",
+  EPC_PARTNER: "Via EPC/contractor",
+  EXPORT_PARTNER: "Via export partner",
+  CONSULTANT_SPEC: "Consultant specification route",
+  UNKNOWN: "Unknown",
+};
+
+// ------------------------------------------------------------- Dispositions
+
+export const LEAD_DISPOSITIONS = ["LEAD_CANDIDATE", "RESEARCH_RESULT", "WATCHLIST_ONLY", "HISTORICAL_EVIDENCE"] as const;
+export type LeadDisposition = (typeof LEAD_DISPOSITIONS)[number];
+
+export const LLM_STATUSES = ["NOT_RUN", "ANALYZED", "RULES_ONLY", "FAILED", "SKIPPED"] as const;
+
+// ------------------------------------------------------- Recurring accounts
+
+export const ACCOUNT_TYPES = ["STRATEGIC", "PROJECT", "DEALER", "CONTRACTOR", "DISTRIBUTOR", "MAINTENANCE"] as const;
+export type AccountType = (typeof ACCOUNT_TYPES)[number];
+
+export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
+  STRATEGIC: "Strategic Account",
+  PROJECT: "Project Account",
+  DEALER: "Dealer Prospect",
+  CONTRACTOR: "Contractor Account",
+  DISTRIBUTOR: "Distributor Prospect",
+  MAINTENANCE: "Maintenance Account",
+};
+
+export const DEMAND_FREQUENCIES = ["ONE_TIME", "PERIODIC", "CONTINUOUS", "SEASONAL", "UNKNOWN"] as const;
+export type DemandFrequency = (typeof DEMAND_FREQUENCIES)[number];
+
+export const OPPORTUNITY_SIZE_BANDS = ["HIGH", "MEDIUM", "LOW", "UNKNOWN"] as const;
+export type OpportunitySizeBand = (typeof OPPORTUNITY_SIZE_BANDS)[number];
+
+// -------------------------------------------------------- Campaign variants
+
+export const QUERY_VARIANT_CLASSES = [
+  "ANNOUNCEMENT",
+  "APPROVAL",
+  "CONSULTANT_APPOINTMENT",
+  "CONTRACTOR_AWARD",
+  "CONSTRUCTION_PROGRESS",
+  "ROOFING_MEP",
+  "PROCUREMENT",
+  "HIRING",
+  "VENDOR_REGISTRATION",
+  "HISTORICAL",
+  "PRODUCT_LISTING",
+  "DISTRIBUTOR_BRANDS",
+  "MAINTENANCE",
+  "EXPANSION",
+] as const;
+export type QueryVariantClass = (typeof QUERY_VARIANT_CLASSES)[number];
+
+export const QUERY_VARIANT_CLASS_LABELS: Record<QueryVariantClass, string> = {
+  ANNOUNCEMENT: "Project announcement",
+  APPROVAL: "Approval / clearance",
+  CONSULTANT_APPOINTMENT: "Consultant appointment",
+  CONTRACTOR_AWARD: "Contractor award",
+  CONSTRUCTION_PROGRESS: "Construction progress",
+  ROOFING_MEP: "Roofing / MEP stage",
+  PROCUREMENT: "Procurement",
+  HIRING: "Hiring",
+  VENDOR_REGISTRATION: "Vendor registration",
+  HISTORICAL: "Historical project evidence",
+  PRODUCT_LISTING: "Product listing",
+  DISTRIBUTOR_BRANDS: "Distributor brands",
+  MAINTENANCE: "Maintenance & replacement",
+  EXPANSION: "Expansion",
+};
+
+// ------------------------------------------------------------------ Personas
+
+export const ENRICHMENT_PRIORITIES = [
+  "ENRICH_NOW",
+  "ENRICH_LATER",
+  "DO_NOT_ENRICH",
+  "MANUAL_REVIEW",
+] as const;
+export type EnrichmentPriority = (typeof ENRICHMENT_PRIORITIES)[number];
+
+export const PERSONA_CATEGORIES = [
+  "PROCUREMENT",
+  "PURCHASE",
+  "PROJECT",
+  "MEP",
+  "IMPORT",
+  "SALES_BD",
+  "OWNER_DIRECTOR",
+  "PLANT_OPERATIONS",
+  "CONSULTANT",
+  "OTHER",
+] as const;
+export type PersonaCategory = (typeof PERSONA_CATEGORIES)[number];
+
+export const PERSONA_LABELS: Record<PersonaCategory, string> = {
+  PROCUREMENT: "Procurement",
+  PURCHASE: "Purchase",
+  PROJECT: "Project",
+  MEP: "MEP",
+  IMPORT: "Import",
+  SALES_BD: "Sales/Business Development",
+  OWNER_DIRECTOR: "Owner/Director",
+  PLANT_OPERATIONS: "Plant/Operations",
+  CONSULTANT: "Consultant",
+  OTHER: "Other",
+};
+
+// Personas Apollo is allowed to search for (spec-limited)
+export const APOLLO_TARGET_TITLES = [
+  "Procurement Manager",
+  "Purchase Manager",
+  "Project Manager",
+  "MEP Head",
+  "Import Manager",
+  "Director",
+  "Owner",
+  "Plant Head",
+  "Business Development Head",
+  "Purchase Executive",
+];
+
+// ------------------------------------------------------------------ Products
+
+export const PRODUCT_CATEGORIES = [
+  "PVC/uPVC pipes",
+  "CPVC pipes and fittings",
+  "HDPE/MDPE pipes",
+  "PE 63/80/100 pipes",
+  "PVCO/O-PVC pipes",
+  "PE-RT pipes",
+  "SWR pipes and drainage",
+  "Borewell/casing/column pipes",
+  "Sprinkler pipes",
+  "Garden/suction hose",
+  "Solvent cement",
+  "PTMT taps/fittings",
+  "CP bath fittings",
+  "Orange premium bath fittings",
+  "Tanks and water management",
+  "NFT hydroponic channels",
+  "Plant and sapling guards",
+  "Siphonic roof drainage systems",
+] as const;
+
+export const PRIORITY_STATES = [
+  "West Bengal",
+  "Odisha",
+  "Assam",
+  "Arunachal Pradesh",
+  "Meghalaya",
+  "Manipur",
+  "Mizoram",
+  "Nagaland",
+  "Tripura",
+  "Sikkim",
+  "Bihar",
+  "Jharkhand",
+  "Chhattisgarh",
+  "Madhya Pradesh",
+  "Andhra Pradesh",
+  "Telangana",
+  "Uttar Pradesh",
+];
+
+export const PRIORITY_EXPORT_COUNTRIES = [
+  "UAE",
+  "Saudi Arabia",
+  "Qatar",
+  "Oman",
+  "Kuwait",
+  "Bahrain",
+  "Bangladesh",
+  "Nepal",
+  "Bhutan",
+  "Sri Lanka",
+  "Kenya",
+  "Tanzania",
+  "Uganda",
+  "Ghana",
+  "Nigeria",
+];
+
+// Domestic project type → Ori-Plast product fit
+export const DOMESTIC_PRODUCT_RULES: { keywords: string[]; projectType: string; products: string[] }[] = [
+  { projectType: "Factory / Warehouse", keywords: ["factory", "warehouse", "manufacturing plant", "logistics park", "industrial shed", "godown"], products: ["HDPE/MDPE pipes", "CPVC pipes and fittings", "PVC/uPVC pipes", "SWR pipes and drainage", "Tanks and water management", "Siphonic roof drainage systems"] },
+  { projectType: "Data Center", keywords: ["data center", "data centre", "datacenter", "server farm", "hyperscale", "colocation"], products: ["PVCO/O-PVC pipes", "HDPE/MDPE pipes", "CPVC pipes and fittings", "SWR pipes and drainage", "Siphonic roof drainage systems"] },
+  { projectType: "Hospital / Hotel", keywords: ["hospital", "hotel", "resort", "medical college", "healthcare", "hospitality"], products: ["CPVC pipes and fittings", "SWR pipes and drainage", "PVC/uPVC pipes", "Tanks and water management", "CP bath fittings", "Orange premium bath fittings"] },
+  { projectType: "Township / Residential", keywords: ["township", "residential", "housing", "apartments", "villas", "real estate project", "condominium", "flats"], products: ["CPVC pipes and fittings", "SWR pipes and drainage", "PVC/uPVC pipes", "Tanks and water management", "Orange premium bath fittings", "PTMT taps/fittings"] },
+  { projectType: "Industrial Plant", keywords: ["steel plant", "cement plant", "power plant", "industrial plant", "smelter", "refinery", "chemical plant"], products: ["HDPE/MDPE pipes", "PE 63/80/100 pipes", "PVC/uPVC pipes", "PVCO/O-PVC pipes", "Tanks and water management"] },
+  { projectType: "Agriculture / Irrigation", keywords: ["irrigation", "agriculture", "farming", "drip", "sprinkler", "agri"], products: ["HDPE/MDPE pipes", "Sprinkler pipes", "PVC/uPVC pipes", "Garden/suction hose"] },
+  { projectType: "Water Supply / Pumping", keywords: ["water supply", "pumping station", "water treatment", "pipeline project", "water infrastructure", "borewell"], products: ["HDPE/MDPE pipes", "PVCO/O-PVC pipes", "Borewell/casing/column pipes"] },
+  { projectType: "Commercial Building", keywords: ["mall", "commercial building", "office complex", "shopping center", "shopping centre", "commercial tower", "it park"], products: ["CPVC pipes and fittings", "SWR pipes and drainage", "PVC/uPVC pipes", "Tanks and water management", "PTMT taps/fittings", "CP bath fittings"] },
+  { projectType: "School / University", keywords: ["school", "university", "college", "campus", "institute"], products: ["CPVC pipes and fittings", "PVC/uPVC pipes", "SWR pipes and drainage", "Tanks and water management", "CP bath fittings"] },
+  { projectType: "Pharma / Food Plant", keywords: ["pharma", "pharmaceutical", "food processing", "food park", "beverage plant", "dairy", "textile"], products: ["CPVC pipes and fittings", "HDPE/MDPE pipes", "PVC/uPVC pipes", "SWR pipes and drainage", "Tanks and water management"] },
+  { projectType: "Hydroponics / Protected Cultivation", keywords: ["hydroponic", "hydroponics", "polyhouse", "greenhouse", "protected cultivation", "nft channel", "vertical farm"], products: ["NFT hydroponic channels", "PVC/uPVC pipes", "Tanks and water management", "Garden/suction hose"] },
+  { projectType: "Plantation / Landscaping", keywords: ["tea estate", "plantation", "sapling", "nursery", "landscaping", "greenbelt", "agroforestry"], products: ["Plant and sapling guards", "Sprinkler pipes", "HDPE/MDPE pipes"] },
+];
+
+// Export country → default product fit
+export const EXPORT_COUNTRY_RULES: { countries: string[]; products: string[] }[] = [
+  { countries: ["UAE", "Qatar", "Saudi Arabia", "Oman", "Kuwait", "Bahrain"], products: ["CPVC pipes and fittings", "SWR pipes and drainage", "PVC/uPVC pipes", "HDPE/MDPE pipes", "PTMT taps/fittings"] },
+  { countries: ["Bangladesh", "Nepal", "Bhutan"], products: ["PVC/uPVC pipes", "CPVC pipes and fittings", "HDPE/MDPE pipes", "Borewell/casing/column pipes", "PTMT taps/fittings"] },
+  { countries: ["Kenya", "Tanzania", "Uganda", "Ghana", "Nigeria"], products: ["HDPE/MDPE pipes", "PVC/uPVC pipes", "Sprinkler pipes", "Borewell/casing/column pipes", "Tanks and water management"] },
+  { countries: ["Sri Lanka"], products: ["PVC/uPVC pipes", "CPVC pipes and fittings", "PTMT taps/fittings", "CP bath fittings"] },
+];
+
+// Export buyer type → product fit
+export const EXPORT_BUYER_RULES: { keywords: string[]; buyerType: string; products: string[] }[] = [
+  { buyerType: "Plumbing Wholesaler", keywords: ["plumbing", "plumber", "pipe wholesaler", "pipe dealer", "pipes and fittings"], products: ["PVC/uPVC pipes", "CPVC pipes and fittings", "SWR pipes and drainage", "PTMT taps/fittings"] },
+  { buyerType: "Building Material Distributor", keywords: ["building material", "construction material", "hardware", "building supplies"], products: ["PVC/uPVC pipes", "CPVC pipes and fittings", "HDPE/MDPE pipes", "Tanks and water management"] },
+  { buyerType: "Irrigation Supplier", keywords: ["irrigation", "agricultural supplies", "farm supplies", "drip", "sprinkler"], products: ["HDPE/MDPE pipes", "Sprinkler pipes", "Garden/suction hose", "Borewell/casing/column pipes"] },
+  { buyerType: "Sanitaryware Dealer", keywords: ["sanitaryware", "sanitary ware", "bath fittings", "bathroom", "faucet", "taps"], products: ["PTMT taps/fittings", "CP bath fittings", "Orange premium bath fittings"] },
+  { buyerType: "Importer / Trader", keywords: ["importer", "import", "trading", "trader", "general trading"], products: ["PVC/uPVC pipes", "CPVC pipes and fittings", "HDPE/MDPE pipes"] },
+  { buyerType: "EPC / MEP Contractor", keywords: ["epc", "mep", "contracting", "contractor", "engineering"], products: ["CPVC pipes and fittings", "HDPE/MDPE pipes", "PVC/uPVC pipes", "SWR pipes and drainage"] },
+  { buyerType: "Water Project Contractor", keywords: ["water project", "water works", "pipeline", "water infrastructure"], products: ["HDPE/MDPE pipes", "PVCO/O-PVC pipes", "PE 63/80/100 pipes"] },
+  { buyerType: "Hydroponic / Greenhouse Integrator", keywords: ["hydroponic", "greenhouse", "polyhouse", "protected cultivation"], products: ["NFT hydroponic channels", "PVC/uPVC pipes", "Tanks and water management"] },
+  { buyerType: "Tank / Water Management Distributor", keywords: ["water tank", "tank distributor", "water storage"], products: ["Tanks and water management", "PVC/uPVC pipes"] },
+];
+
+export const CATALOGUES = [
+  "Ori-Plast CPVC Systems Catalogue",
+  "Ori-Plast PVC/uPVC Pipes Catalogue",
+  "Ori-Plast HDPE/PE Pipes Catalogue",
+  "Ori-Plast SWR & Drainage Catalogue",
+  "Ori-Plast Borewell & Column Pipes Catalogue",
+  "Ori-Plast Agriculture & Sprinkler Catalogue",
+  "Orange Premium Bath Fittings Catalogue",
+  "Ori-Plast PTMT & CP Fittings Catalogue",
+  "Ori-Plast Tanks & Water Management Catalogue",
+  "Ori-Plast PVCO Pressure Pipes Catalogue",
+  "Ori-Plast Hydroponics & NFT Channels Catalogue",
+  "Ori-Plast Plant Guard Catalogue",
+  "Ori-Plast Siphonic Roof Drainage Catalogue",
+];
+
+export const CATALOGUE_BY_PRODUCT: Record<string, string> = {
+  "PVC/uPVC pipes": "Ori-Plast PVC/uPVC Pipes Catalogue",
+  "CPVC pipes and fittings": "Ori-Plast CPVC Systems Catalogue",
+  "HDPE/MDPE pipes": "Ori-Plast HDPE/PE Pipes Catalogue",
+  "PE 63/80/100 pipes": "Ori-Plast HDPE/PE Pipes Catalogue",
+  "PVCO/O-PVC pipes": "Ori-Plast PVCO Pressure Pipes Catalogue",
+  "PE-RT pipes": "Ori-Plast HDPE/PE Pipes Catalogue",
+  "SWR pipes and drainage": "Ori-Plast SWR & Drainage Catalogue",
+  "Borewell/casing/column pipes": "Ori-Plast Borewell & Column Pipes Catalogue",
+  "Sprinkler pipes": "Ori-Plast Agriculture & Sprinkler Catalogue",
+  "Garden/suction hose": "Ori-Plast Agriculture & Sprinkler Catalogue",
+  "Solvent cement": "Ori-Plast PVC/uPVC Pipes Catalogue",
+  "PTMT taps/fittings": "Ori-Plast PTMT & CP Fittings Catalogue",
+  "CP bath fittings": "Ori-Plast PTMT & CP Fittings Catalogue",
+  "Orange premium bath fittings": "Orange Premium Bath Fittings Catalogue",
+  "Tanks and water management": "Ori-Plast Tanks & Water Management Catalogue",
+  "NFT hydroponic channels": "Ori-Plast Hydroponics & NFT Channels Catalogue",
+  "Plant and sapling guards": "Ori-Plast Plant Guard Catalogue",
+  "Siphonic roof drainage systems": "Ori-Plast Siphonic Roof Drainage Catalogue",
+};
+
+export const MESSAGE_TYPES = [
+  "INTERNAL_SALES_NOTE",
+  "EXPORT_INTRO_EMAIL",
+  "DOMESTIC_OUTREACH_EMAIL",
+  "WHATSAPP_RSM_NOTE",
+  "PROCUREMENT_REQUEST",
+  "FOLLOW_UP",
+] as const;
+export type MessageType = (typeof MESSAGE_TYPES)[number];
+
+export const MESSAGE_TYPE_LABELS: Record<MessageType, string> = {
+  INTERNAL_SALES_NOTE: "Internal Sales Assignment Note",
+  EXPORT_INTRO_EMAIL: "Export Introduction Email",
+  DOMESTIC_OUTREACH_EMAIL: "Domestic Project Outreach Email",
+  WHATSAPP_RSM_NOTE: "WhatsApp Note to RSM",
+  PROCUREMENT_REQUEST: "Procurement Contact Request",
+  FOLLOW_UP: "Follow-up Message",
+};
+
+export const CONNECTOR_TOOLS = ["TAVILY", "FIRECRAWL", "LLM", "CLAY", "APOLLO", "NIMBLE"] as const;
+export type ConnectorTool = (typeof CONNECTOR_TOOLS)[number];
+
+// Settings keys + defaults (spec-mandated credit controls)
+export const SETTING_DEFAULTS: Record<string, string> = {
+  maxTavilyResultsPerCampaign: "20",
+  maxFirecrawlPagesPerCampaign: "8",
+  maxLlmCallsPerDay: "25",
+  maxClayEnrichmentsPerDay: "5",
+  maxApolloEnrichmentsPerDay: "3",
+  maxNimbleEnrichmentsPerDay: "0",
+  // Pre-scores run on the strict v2 scale where snippet-only leads top out
+  // around 40-45; this gate asks "worth one Firecrawl credit?", not "is it hot?"
+  minScoreForFirecrawl: "25",
+  minScoreForLlm: "30",
+  minScoreForClay: "75",
+  minScoreForApollo: "85",
+  maxQueryVariantsPerRun: "4",
+  manualApprovalRequired: "true",
+  defaultDomesticGeographies: PRIORITY_STATES.slice(0, 5).join(", "),
+  defaultExportGeographies: PRIORITY_EXPORT_COUNTRIES.slice(0, 5).join(", "),
+  defaultMinScoreThreshold: "50",
+};
