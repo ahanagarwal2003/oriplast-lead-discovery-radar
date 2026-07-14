@@ -17,6 +17,18 @@ const NAV_SECTIONS: { title: string; items: { href: string; label: string; icon:
     ],
   },
   {
+    title: "Prospect",
+    items: [
+      { href: "/accounts/universe", label: "Account Universe", icon: "🌐" },
+      { href: "/industry-codes", label: "Industry-Code Targeting", icon: "🏷️" },
+      { href: "/directories", label: "Directory Imports", icon: "📇" },
+      { href: "/publications", label: "Publication Monitor", icon: "📰" },
+      { href: "/canvassing", label: "Cold-Canvassing Planner", icon: "🚗" },
+      { href: "/events", label: "Trade-Fair Campaigns", icon: "🎪" },
+      { href: "/collectors", label: "Web Collectors", icon: "🕷️" },
+    ],
+  },
+  {
     title: "Qualify",
     items: [
       { href: "/windows", label: "Procurement Windows", icon: "⏱️" },
@@ -27,6 +39,14 @@ const NAV_SECTIONS: { title: string; items: { href: string; label: string; icon:
       { href: "/enrichment", label: "Enrichment Queue", icon: "💎" },
       { href: "/contacts", label: "Contact Review", icon: "👤" },
       { href: "/triggers", label: "Trigger Monitoring", icon: "🔔" },
+    ],
+  },
+  {
+    title: "Intelligence",
+    items: [
+      { href: "/propensity", label: "Propensity & Lookalike", icon: "📈" },
+      { href: "/competitors", label: "Competitor Mapping", icon: "🎯" },
+      { href: "/network", label: "Referral Network", icon: "🕸️" },
     ],
   },
   {
@@ -42,6 +62,15 @@ const NAV_SECTIONS: { title: string; items: { href: string; label: string; icon:
       { href: "/engines/suction-hose", label: "Suction Hose", icon: "🪱" },
       { href: "/engines/hydroponics", label: "Hydroponics", icon: "🌱" },
       { href: "/engines/plant-guard", label: "Plant Guards", icon: "🌳" },
+    ],
+  },
+  {
+    title: "Analytics",
+    items: [
+      { href: "/roi", label: "Campaign ROI", icon: "💰" },
+      { href: "/sources", label: "Source Quality", icon: "📊" },
+      { href: "/model-performance", label: "Model Performance", icon: "🎛️" },
+      { href: "/governance", label: "Data & Consent Audit", icon: "🛡️" },
     ],
   },
   {

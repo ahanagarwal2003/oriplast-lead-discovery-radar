@@ -11,6 +11,18 @@ import {
   SIGNAL_TYPES,
   DECISION_CHAIN_ROLES,
   PRIORITY_BANDS,
+  ACCOUNT_LIFECYCLE_STAGES,
+  ACCOUNT_SOURCE_TYPES,
+  INDUSTRY_SYSTEMS,
+  CAMPAIGN_TYPES,
+  DIRECTORY_SOURCES,
+  QUALIFICATION_STATUSES,
+  PUBLICATION_SCRAPING_STATUSES,
+  FIELD_VISIT_OUTCOMES,
+  FIELD_CLUSTER_TYPES,
+  EVENT_LEAD_SOURCES,
+  COLLECTOR_TYPES,
+  ACCOUNT_RELATIONSHIP_TYPES,
 } from "../src/lib/constants";
 
 let failures = 0;
@@ -86,6 +98,138 @@ async function main() {
     include: { evidenceSignals: true },
   });
   check("Merged leads carry no evidence rows", mergedLeads.every((l) => l.evidenceSignals.length === 0));
+
+  // 7. v3 — Account universe integrity
+  const accounts = await prisma.company.findMany({
+    select: { id: true, lifecycleStage: true, originSource: true, fitScore: true, fitBand: true, _count: { select: { leads: true } } },
+  });
+  const badLifecycle = accounts.filter((a) => !(ACCOUNT_LIFECYCLE_STAGES as readonly string[]).includes(a.lifecycleStage)).length;
+  const badOrigin = accounts.filter((a) => !(ACCOUNT_SOURCE_TYPES as readonly string[]).includes(a.originSource)).length;
+  check("Account lifecycle/origin enums valid", badLifecycle + badOrigin === 0, `lifecycle:${badLifecycle} origin:${badOrigin}`);
+
+  const badFit = accounts.filter((a) => a.fitScore < 0 || a.fitScore > 100).length;
+  check("Account fit scores within 0–100", badFit === 0, badFit ? `${badFit} out of range` : undefined);
+
+  // Universe Records must not have spent paid enrichment (spec core rule): they
+  // should have no linked lead that reached an enriched state.
+  const universeRecords = await prisma.company.findMany({
+    where: { lifecycleStage: "UNIVERSE_RECORD" },
+    include: { leads: { select: { clayStatus: true, apolloStatus: true } } },
+  });
+  const enrichedUniverse = universeRecords.filter((a) =>
+    a.leads.some((l) => l.clayStatus === "ENRICHED" || l.apolloStatus === "ENRICHED")
+  );
+  check("Universe Records spent no enrichment", enrichedUniverse.length === 0, enrichedUniverse.length ? `${enrichedUniverse.length} violated` : undefined);
+
+  // 8. v3 — Industry codes valid + product fits reference live codes
+  const codes = await prisma.industryCode.findMany({ select: { id: true, system: true } });
+  const codeIds = new Set(codes.map((c) => c.id));
+  const badSystem = codes.filter((c) => !(INDUSTRY_SYSTEMS as readonly string[]).includes(c.system)).length;
+  check("Industry-code systems valid", badSystem === 0, badSystem ? `${badSystem} invalid` : undefined);
+  const fits = await prisma.productIndustryFit.findMany({ select: { industryCodeId: true, fitScore: true } });
+  const orphanFits = fits.filter((f) => !codeIds.has(f.industryCodeId)).length;
+  const badFitScore = fits.filter((f) => f.fitScore < 0 || f.fitScore > 100).length;
+  check("Product-industry fits reference live codes, scores in range", orphanFits + badFitScore === 0, `orphans:${orphanFits} badScore:${badFitScore}`);
+
+  // 9. v3 Phase 2 — campaign framework + metrics
+  const campaigns = await prisma.discoveryCampaign.findMany({ select: { id: true, campaignType: true, sourceType: true } });
+  const campaignIds = new Set(campaigns.map((c) => c.id));
+  const badCampaignType = campaigns.filter((c) => !(CAMPAIGN_TYPES as readonly string[]).includes(c.campaignType)).length;
+  const badCampaignSource = campaigns.filter((c) => !(ACCOUNT_SOURCE_TYPES as readonly string[]).includes(c.sourceType)).length;
+  check("Campaign type/source enums valid", badCampaignType + badCampaignSource === 0, `type:${badCampaignType} source:${badCampaignSource}`);
+
+  const metrics = await prisma.campaignMetric.findMany({ select: { campaignId: true, duplicateRate: true, falsePositiveRate: true } });
+  const orphanMetrics = metrics.filter((m) => !campaignIds.has(m.campaignId)).length;
+  const badRates = metrics.filter((m) => m.duplicateRate < 0 || m.duplicateRate > 1 || m.falsePositiveRate < 0 || m.falsePositiveRate > 1).length;
+  check("Campaign metrics reference live campaigns, rates in 0–1", orphanMetrics + badRates === 0, `orphans:${orphanMetrics} badRates:${badRates}`);
+
+  // 10. v3 Phase 3 — directory imports + publications
+  const imports = await prisma.directoryImport.findMany({ select: { id: true, source: true } });
+  const importIds = new Set(imports.map((i) => i.id));
+  const badImportSource = imports.filter((i) => !(DIRECTORY_SOURCES as readonly string[]).includes(i.source)).length;
+  check("Directory import sources valid", badImportSource === 0, badImportSource ? `${badImportSource} invalid` : undefined);
+
+  const dirRecords = await prisma.directoryRecord.findMany({ select: { importId: true, qualificationStatus: true, companyId: true } });
+  const orphanRecords = dirRecords.filter((r) => !importIds.has(r.importId)).length;
+  const badQual = dirRecords.filter((r) => !(QUALIFICATION_STATUSES as readonly string[]).includes(r.qualificationStatus)).length;
+  // Promoted records must link to an Account.
+  const promotedNoAccount = dirRecords.filter((r) => r.qualificationStatus === "PROMOTED" && !r.companyId).length;
+  check("Directory records: valid, promoted ones link an account", orphanRecords + badQual + promotedNoAccount === 0, `orphans:${orphanRecords} badStatus:${badQual} promotedNoAccount:${promotedNoAccount}`);
+
+  // Accounts promoted from directories must be Universe/Prospect (never auto-enriched).
+  const dirAccounts = await prisma.company.findMany({ where: { originSource: "DIRECTORY" }, include: { leads: { select: { clayStatus: true, apolloStatus: true } } } });
+  const dirEnriched = dirAccounts.filter((a) => a.leads.some((l) => l.clayStatus === "ENRICHED" || l.apolloStatus === "ENRICHED")).length;
+  check("Directory-origin accounts spent no enrichment", dirEnriched === 0, dirEnriched ? `${dirEnriched} enriched` : undefined);
+
+  const pubs = await prisma.publicationSource.findMany({ select: { scrapingStatus: true } });
+  const badScrape = pubs.filter((p) => !(PUBLICATION_SCRAPING_STATUSES as readonly string[]).includes(p.scrapingStatus)).length;
+  check("Publication scraping-status enums valid", badScrape === 0, badScrape ? `${badScrape} invalid` : undefined);
+
+  // 11. v3 Phase 4 — field & event workflows
+  const fieldCampaignIds = new Set((await prisma.fieldCampaign.findMany({ select: { id: true } })).map((c) => c.id));
+  const fieldVisits = await prisma.fieldVisit.findMany({ select: { campaignId: true, outcome: true } });
+  const orphanVisits = fieldVisits.filter((v) => !fieldCampaignIds.has(v.campaignId)).length;
+  const badOutcome = fieldVisits.filter((v) => !(FIELD_VISIT_OUTCOMES as readonly string[]).includes(v.outcome)).length;
+  check("Field visits: valid campaign + outcome", orphanVisits + badOutcome === 0, `orphans:${orphanVisits} badOutcome:${badOutcome}`);
+  const clusters = await prisma.fieldCluster.findMany({ select: { clusterType: true } });
+  const badClusterType = clusters.filter((c) => !(FIELD_CLUSTER_TYPES as readonly string[]).includes(c.clusterType)).length;
+  check("Field cluster types valid", badClusterType === 0, badClusterType ? `${badClusterType} invalid` : undefined);
+
+  const eventLeads = await prisma.eventLead.findMany({ select: { source: true, consentStatus: true, followUpDate: true, followUpDone: true } });
+  const badEventSource = eventLeads.filter((l) => !(EVENT_LEAD_SOURCES as readonly string[]).includes(l.source)).length;
+  check("Event lead sources valid", badEventSource === 0, badEventSource ? `${badEventSource} invalid` : undefined);
+  // Opted-out event leads must never carry a follow-up (no outreach to opt-outs).
+  const optOutWithFollowup = eventLeads.filter((l) => l.consentStatus === "OPTED_OUT" && l.followUpDate).length;
+  check("No follow-ups scheduled for opted-out event leads", optOutWithFollowup === 0, optOutWithFollowup ? `${optOutWithFollowup} violated` : undefined);
+
+  // 12. v3 Phase 5 — web collectors
+  const collectors = await prisma.webCollector.findMany({ select: { id: true, collectorType: true, robotsStatus: true } });
+  const collectorIds = new Set(collectors.map((c) => c.id));
+  const badCollectorType = collectors.filter((c) => !(COLLECTOR_TYPES as readonly string[]).includes(c.collectorType)).length;
+  check("Web collector types valid", badCollectorType === 0, badCollectorType ? `${badCollectorType} invalid` : undefined);
+
+  const collectorRecords = await prisma.collectorRecord.findMany({ select: { collectorId: true, runId: true } });
+  const runIds = new Set((await prisma.collectorRun.findMany({ select: { id: true } })).map((r) => r.id));
+  const orphanCollectorRecords = collectorRecords.filter((r) => !collectorIds.has(r.collectorId) || !runIds.has(r.runId)).length;
+  check("Collector records reference live collector + run", orphanCollectorRecords === 0, orphanCollectorRecords ? `${orphanCollectorRecords} orphans` : undefined);
+
+  // Disallowed-robots collectors must hold no ingested records (guard worked).
+  const disallowed = collectors.filter((c) => c.robotsStatus === "DISALLOWED").map((c) => c.id);
+  const disallowedWithRecords = disallowed.length ? await prisma.collectorRecord.count({ where: { collectorId: { in: disallowed } } }) : 0;
+  check("Robots-disallowed collectors hold no records", disallowedWithRecords === 0, disallowedWithRecords ? `${disallowedWithRecords} leaked` : undefined);
+
+  // Collector-origin accounts must not have spent enrichment.
+  const collectorAccounts = await prisma.company.findMany({ where: { originSource: "COLLECTOR" }, include: { leads: { select: { clayStatus: true, apolloStatus: true } } } });
+  const collectorEnriched = collectorAccounts.filter((a) => a.leads.some((l) => l.clayStatus === "ENRICHED" || l.apolloStatus === "ENRICHED")).length;
+  check("Collector-origin accounts spent no enrichment", collectorEnriched === 0, collectorEnriched ? `${collectorEnriched} enriched` : undefined);
+
+  // 13. v3 Phase 6 — competitor mapping + referral network
+  const companyIdSet = new Set((await prisma.company.findMany({ select: { id: true } })).map((c) => c.id));
+  const rels = await prisma.accountRelationship.findMany({ select: { fromCompanyId: true, toCompanyId: true, relationType: true } });
+  const badRelType = rels.filter((r) => !(ACCOUNT_RELATIONSHIP_TYPES as readonly string[]).includes(r.relationType)).length;
+  const selfLoops = rels.filter((r) => r.fromCompanyId === r.toCompanyId).length;
+  const orphanRels = rels.filter((r) => !companyIdSet.has(r.fromCompanyId) || !companyIdSet.has(r.toCompanyId)).length;
+  check("Account relationships: valid type, no self-loops, live endpoints", badRelType + selfLoops + orphanRels === 0, `badType:${badRelType} selfLoops:${selfLoops} orphans:${orphanRels}`);
+
+  // 14. v3 Phase 7 — propensity & lookalike
+  const companyIds2 = new Set((await prisma.company.findMany({ select: { id: true } })).map((c) => c.id));
+  const snaps = await prisma.propensityScoreSnapshot.findMany({ select: { companyId: true, propensityScore: true, confidence: true } });
+  const orphanSnaps = snaps.filter((s) => !companyIds2.has(s.companyId)).length;
+  const badPropScore = snaps.filter((s) => s.propensityScore < 0 || s.propensityScore > 100).length;
+  const badConf = snaps.filter((s) => s.confidence < 0 || s.confidence > 1).length;
+  check("Propensity snapshots: live account, score 0–100, conf 0–1", orphanSnaps + badPropScore + badConf === 0, `orphans:${orphanSnaps} badScore:${badPropScore} badConf:${badConf}`);
+
+  const propAccounts = await prisma.company.findMany({ where: { propensityScore: { not: null } }, select: { propensityScore: true } });
+  const badAccountProp = propAccounts.filter((a) => a.propensityScore! < 0 || a.propensityScore! > 100).length;
+  check("Account propensity scores within 0–100", badAccountProp === 0, badAccountProp ? `${badAccountProp} out of range` : undefined);
+
+  // 15. v3 Phase 8 — regression model gate
+  const activeModels = await prisma.propensityModel.count({ where: { isActive: true } });
+  check("Exactly one active propensity model", activeModels === 1, `${activeModels} active`);
+  // A LOGISTIC model must never be active without an adequate training set.
+  const activeLogistic = await prisma.propensityModel.findFirst({ where: { isActive: true, modelType: "LOGISTIC" } });
+  const logisticUndertrained = activeLogistic && activeLogistic.trainingRecordCount < 200;
+  check("No active LOGISTIC model trained on <200 records", !logisticUndertrained, logisticUndertrained ? `${activeLogistic!.trainingRecordCount} records` : undefined);
 
   console.log(failures === 0 ? "\nAUDIT CLEAN" : `\nAUDIT FAILED: ${failures} check(s)`);
   if (failures > 0) process.exitCode = 1;

@@ -91,13 +91,26 @@ export async function runCampaign(campaignId: string) {
   const campaign = await prisma.discoveryCampaign.findUniqueOrThrow({ where: { id: campaignId } });
 
   const maxGlobal = await getSettingInt("maxTavilyResultsPerCampaign");
-  const maxResults = Math.min(campaign.maxResults, maxGlobal);
+  // Per-campaign Tavily budget (v3) further caps results below the global limit.
+  const { checkCampaignBudget } = await import("./creditControl");
+  const tavilyBudget = await checkCampaignBudget(campaignId, "TAVILY");
+  const budgetCap = tavilyBudget.allowed ? tavilyBudget.remaining ?? Infinity : 0;
+  const maxResults = Math.max(0, Math.min(campaign.maxResults, maxGlobal, budgetCap));
+  if (maxResults === 0) {
+    return { runId: "", ok: false as const, error: tavilyBudget.allowed ? "Result budget is 0." : tavilyBudget.reason };
+  }
   const maxVariants = await getSettingInt("maxQueryVariantsPerRun");
   const minScore = await getSettingInt("minScoreForFirecrawl");
 
+  // Variant classes describing time-bound events get Tavily's news mode.
+  const NEWS_CLASSES = ["ANNOUNCEMENT", "APPROVAL", "CONSULTANT_APPOINTMENT", "CONTRACTOR_AWARD", "CONSTRUCTION_PROGRESS", "ROOFING_MEP", "HIRING", "EXPANSION"];
   const variants = await pickVariantsForRun(campaignId, maxVariants);
-  const queries: { query: string; variantId: string | null }[] = variants.length
-    ? variants.map((v) => ({ query: substituteRunTimePlaceholders(v.query), variantId: v.id }))
+  const queries: { query: string; variantId: string | null; recentNews: boolean }[] = variants.length
+    ? variants.map((v) => ({
+        query: substituteRunTimePlaceholders(v.query),
+        variantId: v.id,
+        recentNews: NEWS_CLASSES.includes(v.variantClass),
+      }))
     : [
         {
           query: campaign.queryTemplate
@@ -105,6 +118,7 @@ export async function runCampaign(campaignId: string) {
             .replace(/\{productCategory\}/g, campaign.productCategory)
             .replace(/\{customerType\}/g, campaign.customerType),
           variantId: null,
+          recentNews: false,
         },
       ];
   const perQueryBudget = Math.max(3, Math.floor(maxResults / queries.length));
@@ -115,8 +129,8 @@ export async function runCampaign(campaignId: string) {
   const errors: string[] = [];
   let notConfigured = false;
 
-  for (const { query, variantId } of queries) {
-    const search = await tavilySearch({ query, maxResults: perQueryBudget, leadType: campaign.leadType });
+  for (const { query, variantId, recentNews } of queries) {
+    const search = await tavilySearch({ query, maxResults: perQueryBudget, leadType: campaign.leadType, recentNews });
     if (!search.ok) {
       errors.push(search.error);
       if (search.notConfigured) {
@@ -216,6 +230,9 @@ export async function runCampaign(campaignId: string) {
     }),
     prisma.discoveryCampaign.update({ where: { id: campaignId }, data: { lastRunAt: new Date() } }),
   ]);
+
+  const { recomputeCampaignMetrics } = await import("./campaignMetrics");
+  await recomputeCampaignMetrics(campaignId).catch(() => {});
 
   return { runId: run.id, ok: true as const, resultCount: stored, queriesRun: queries.length };
 }
@@ -379,6 +396,8 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
           ? "NEEDS_VERIFICATION"
           : "NEEDS_ENRICHMENT";
 
+  // The Company IS the Account. A converted lead has a demand signal, so the
+  // account enters the universe at lifecycle LEAD, sourced from web search.
   const company = await prisma.company.create({
     data: {
       name: companyName,
@@ -388,6 +407,10 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
       state: campaign.leadType === "DOMESTIC" ? geoGuess : null,
       email,
       phone,
+      lifecycleStage: "LEAD",
+      originSource: "WEB_SEARCH",
+      originCampaignId: campaign.id,
+      accountType: analysis.accountProfile?.accountType ?? null,
     },
   });
 

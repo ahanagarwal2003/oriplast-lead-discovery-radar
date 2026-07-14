@@ -92,6 +92,58 @@ export async function checkEnrichmentPreconditions(leadId: string, tool: "CLAY" 
   return { allowed: true };
 }
 
+// Per-campaign credit budgets (v3, Phase 2). A campaign's creditBudget JSON caps
+// spend per tool for work attributable to that campaign — on top of the global
+// daily caps and score gates. Attribution mirrors campaignMetrics.ts.
+const CAMPAIGN_BUDGET_KEYS: Partial<Record<ConnectorTool, string>> = {
+  TAVILY: "tavily",
+  FIRECRAWL: "firecrawl",
+  CLAY: "clay",
+  APOLLO: "apollo",
+  NIMBLE: "nimble",
+  LLM: "llm",
+};
+
+function parseBudget(json: string | null): Record<string, number> {
+  if (!json) return {};
+  try {
+    const obj = JSON.parse(json) as Record<string, unknown>;
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(obj)) if (typeof v === "number") out[k] = v;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+async function campaignUsage(campaignId: string, tool: ConnectorTool): Promise<number> {
+  const leadWhere = { rawResult: { run: { campaignId } } };
+  switch (tool) {
+    case "TAVILY":
+      return prisma.rawSearchResult.count({ where: { run: { campaignId } } });
+    case "FIRECRAWL":
+      return prisma.sourcePage.count({ where: { status: "EXTRACTED", rawResult: { run: { campaignId } } } });
+    case "CLAY":
+    case "APOLLO":
+    case "NIMBLE":
+      return prisma.enrichmentRun.count({ where: { tool, success: true, lead: leadWhere } });
+    default:
+      return 0;
+  }
+}
+
+export async function checkCampaignBudget(campaignId: string, tool: ConnectorTool): Promise<GateResult & { remaining?: number }> {
+  const campaign = await prisma.discoveryCampaign.findUnique({ where: { id: campaignId }, select: { creditBudget: true } });
+  const budget = parseBudget(campaign?.creditBudget ?? null);
+  const key = CAMPAIGN_BUDGET_KEYS[tool];
+  if (!key || budget[key] == null) return { allowed: true };
+  const cap = budget[key];
+  if (cap <= 0) return { allowed: false, reason: `${tool} budget for this campaign is 0.` };
+  const used = await campaignUsage(campaignId, tool);
+  if (used >= cap) return { allowed: false, reason: `${tool} campaign budget reached (${used}/${cap}).` };
+  return { allowed: true, remaining: cap - used };
+}
+
 export async function creditUsageSummary() {
   const since = startOfToday();
   const logs = await prisma.connectorLog.groupBy({

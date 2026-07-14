@@ -4,6 +4,9 @@
 import { PrismaClient } from "@prisma/client";
 import { SETTING_DEFAULTS, PRIORITY_EXPORT_COUNTRIES } from "../src/lib/constants";
 import { ENGINE_REGISTRY, type EngineConfig } from "../src/lib/engines";
+import { seedIndustryCodes } from "./seedIndustryCodes";
+import { seedPublications } from "./seedPublications";
+import { seedCollectors } from "./seedCollectors";
 
 const prisma = new PrismaClient();
 
@@ -72,7 +75,26 @@ async function main() {
     }
   }
 
+  const ic = await seedIndustryCodes(prisma);
+  const pubs = await seedPublications(prisma);
+  const collectors = await seedCollectors(prisma);
+
+  // Rule-based propensity model v1 (advisory; regression comes later once labelled).
+  await prisma.propensityModel.upsert({
+    where: { version: "rule-v1" },
+    update: {},
+    create: {
+      version: "rule-v1",
+      modelType: "RULE",
+      targetVariable: "PROBABILITY_OF_QUALIFYING",
+      features: JSON.stringify(["fitScore", "activeSignalCount", "windowKnown", "productBreadth", "hasWebsite", "hasContacts", "yearsOperating", "branchCount", "isCustomerOrRepeat"]),
+      isActive: true,
+      dataQualityWarning: "Rule-based score — insufficient labelled accounts for a trained model. Advisory only.",
+    },
+  });
+
   console.log(`Seeded ${Object.keys(SETTING_DEFAULTS).length} settings, ${campaignCount} campaign bundles, ${variantCount} query variants.`);
+  console.log(`Seeded ${ic.codes} industry codes, ${ic.fits} product-industry fits, ${ic.crosswalks} crosswalks, ${pubs} publication sources, ${collectors} collectors, 1 propensity model.`);
 }
 
 main()

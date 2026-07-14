@@ -644,9 +644,11 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   maxClayEnrichmentsPerDay: "5",
   maxApolloEnrichmentsPerDay: "3",
   maxNimbleEnrichmentsPerDay: "0",
-  // Pre-scores run on the strict v2 scale where snippet-only leads top out
-  // around 40-45; this gate asks "worth one Firecrawl credit?", not "is it hot?"
-  minScoreForFirecrawl: "25",
+  // Pre-scores run on the strict v2 scale where real-world snippets rarely
+  // exceed 25 (stage keywords seldom appear in one-line snippets). Junk is
+  // already killed free at prequalification, so this gate only asks "worth
+  // one Firecrawl credit?" — the LLM and Hot gates do the real qualification.
+  minScoreForFirecrawl: "15",
   minScoreForLlm: "30",
   minScoreForClay: "75",
   minScoreForApollo: "85",
@@ -655,4 +657,389 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   defaultDomesticGeographies: PRIORITY_STATES.slice(0, 5).join(", "),
   defaultExportGeographies: PRIORITY_EXPORT_COUNTRIES.slice(0, 5).join(", "),
   defaultMinScoreThreshold: "50",
+};
+
+// ===========================================================================
+// v3 — Multi-channel prospecting layer
+// The Company model is evolved into the Account entity (the durable "account
+// universe" record). These constants constrain the new account-layer string
+// fields the same way the v2 enums do — SQLite has no native enums.
+// ===========================================================================
+
+// --------------------------------------------------- Account lifecycle stages
+// An Account (company that may fit) moves through this lifecycle. A structurally
+// suitable Account may sit at PROSPECT indefinitely with NO DiscoveredLead — a
+// lead only exists once there is a demand signal. IMMEDIATE_HOT still requires
+// current evidence + a plausible window (enforced by scoring.ts enforceHotGates).
+export const ACCOUNT_LIFECYCLE_STAGES = [
+  "UNIVERSE_RECORD",
+  "TARGET_ACCOUNT",
+  "RESEARCHING",
+  "PROSPECT",
+  "DEMAND_SIGNAL_DETECTED",
+  "LEAD",
+  "QUALIFIED",
+  "IMMEDIATE_HOT",
+  "NURTURE",
+  "WATCHLIST",
+  "REJECTED",
+  "EXPORTED",
+] as const;
+export type AccountLifecycleStage = (typeof ACCOUNT_LIFECYCLE_STAGES)[number];
+
+export const ACCOUNT_LIFECYCLE_LABELS: Record<AccountLifecycleStage, string> = {
+  UNIVERSE_RECORD: "Universe Record",
+  TARGET_ACCOUNT: "Target Account",
+  RESEARCHING: "Researching",
+  PROSPECT: "Prospect",
+  DEMAND_SIGNAL_DETECTED: "Demand Signal Detected",
+  LEAD: "Lead",
+  QUALIFIED: "Qualified",
+  IMMEDIATE_HOT: "Immediate Hot",
+  NURTURE: "Nurture",
+  WATCHLIST: "Watchlist",
+  REJECTED: "Rejected",
+  EXPORTED: "Exported to Command Center",
+};
+
+// Where an Account first entered the universe (provenance / origin channel).
+export const ACCOUNT_SOURCE_TYPES = [
+  "WEB_SEARCH", // Tavily discovery (the v2 path)
+  "INDUSTRY_CODE",
+  "DIRECTORY",
+  "PUBLICATION",
+  "FIELD",
+  "EVENT",
+  "COLLECTOR",
+  "REFERRAL",
+  "LOOKALIKE",
+  "MANUAL",
+] as const;
+export type AccountSourceType = (typeof ACCOUNT_SOURCE_TYPES)[number];
+
+export const ACCOUNT_SOURCE_TYPE_LABELS: Record<AccountSourceType, string> = {
+  WEB_SEARCH: "Web Search (Tavily)",
+  INDUSTRY_CODE: "Industry-Code Universe",
+  DIRECTORY: "Directory Import",
+  PUBLICATION: "Publication Monitor",
+  FIELD: "Field / Canvassing",
+  EVENT: "Trade Fair / Event",
+  COLLECTOR: "Web Collector",
+  REFERRAL: "Referral Network",
+  LOOKALIKE: "Lookalike Model",
+  MANUAL: "Manual Entry",
+};
+
+// ---------------------------------------------------- Industry classification
+export const INDUSTRY_SYSTEMS = ["NIC2025", "NIC2008", "ISIC", "NAICS", "SIC"] as const;
+export type IndustrySystem = (typeof INDUSTRY_SYSTEMS)[number];
+
+export const INDUSTRY_SYSTEM_LABELS: Record<IndustrySystem, string> = {
+  NIC2025: "NIC 2025 (India)",
+  NIC2008: "NIC 2008 (India, legacy)",
+  ISIC: "ISIC (International)",
+  NAICS: "NAICS (North America)",
+  SIC: "SIC (Legacy)",
+};
+
+export const INDUSTRY_CODE_STATUSES = ["ACTIVE", "LEGACY"] as const;
+export type IndustryCodeStatus = (typeof INDUSTRY_CODE_STATUSES)[number];
+
+// Directed crosswalk relation between two industry codes.
+export const CROSSWALK_RELATION_TYPES = ["EXACT", "BROADER", "NARROWER", "RELATED"] as const;
+export type CrosswalkRelationType = (typeof CROSSWALK_RELATION_TYPES)[number];
+
+// demandClass on a ProductIndustryFit row — project (one-off) vs recurring demand.
+export const DEMAND_CLASSES = ["PROJECT", "RECURRING", "BOTH"] as const;
+export type DemandClass = (typeof DEMAND_CLASSES)[number];
+
+// ----------------------------------------------------------- Campaign types
+// The v3 campaign catalogue. The v2 Tavily campaigns are TAVILY_DISCOVERY.
+export const CAMPAIGN_TYPES = [
+  "TAVILY_DISCOVERY", // the existing v2 web-search campaigns
+  "INDUSTRY_CODE_UNIVERSE",
+  "LOOKALIKE_ACCOUNTS",
+  "REGRESSION_PROPENSITY",
+  "PUBLICATION_MONITORING",
+  "SALES_NAVIGATOR_SEARCH",
+  "DIRECTORY_IMPORT",
+  "UPLEAD_IMPORT",
+  "TRADE_FAIR_PRE_EVENT",
+  "TRADE_FAIR_POST_EVENT",
+  "SCRAPY_COLLECTOR",
+  "PARSEHUB_IMPORT",
+  "COMPETITOR_CHANNEL_MAPPING",
+  "REFERRAL_NETWORK",
+  "TRIGGER_MONITORING",
+  "PROJECT_STAGE",
+  "PRODUCT_SPECIFIC",
+  "GEOGRAPHIC_CLUSTER",
+] as const;
+export type CampaignType = (typeof CAMPAIGN_TYPES)[number];
+
+export const CAMPAIGN_TYPE_LABELS: Record<CampaignType, string> = {
+  TAVILY_DISCOVERY: "Tavily Discovery",
+  INDUSTRY_CODE_UNIVERSE: "Industry-Code Universe",
+  LOOKALIKE_ACCOUNTS: "Lookalike Accounts",
+  REGRESSION_PROPENSITY: "Regression / Propensity",
+  PUBLICATION_MONITORING: "Publication Monitoring",
+  SALES_NAVIGATOR_SEARCH: "Sales Navigator Search",
+  DIRECTORY_IMPORT: "Directory Import",
+  UPLEAD_IMPORT: "UpLead Import / Connector",
+  TRADE_FAIR_PRE_EVENT: "Trade Fair Pre-Event",
+  TRADE_FAIR_POST_EVENT: "Trade Fair Post-Event",
+  SCRAPY_COLLECTOR: "Scrapy Collector",
+  PARSEHUB_IMPORT: "ParseHub Import",
+  COMPETITOR_CHANNEL_MAPPING: "Competitor Channel Mapping",
+  REFERRAL_NETWORK: "Referral Network",
+  TRIGGER_MONITORING: "Trigger Monitoring",
+  PROJECT_STAGE: "Project Stage",
+  PRODUCT_SPECIFIC: "Product-Specific",
+  GEOGRAPHIC_CLUSTER: "Geographic Cluster",
+};
+
+// ------------------------------------------------------- Source governance
+// Consent / permitted-use status for any ingested record (compliance layer).
+export const CONSENT_STATUSES = ["PUBLIC", "CONSENTED", "LEGITIMATE_INTEREST", "UNKNOWN", "OPTED_OUT"] as const;
+export type ConsentStatus = (typeof CONSENT_STATUSES)[number];
+
+// --------------------------------------------------- Account relationships
+// Edge types for the referral / network-expansion graph (Engine 9).
+export const ACCOUNT_RELATIONSHIP_TYPES = [
+  "WORKED_WITH",
+  "SUPPLIED_TO",
+  "CONTRACTOR_FOR",
+  "CONSULTANT_FOR",
+  "DISTRIBUTOR_OF",
+  "DEALER_OF",
+  "CUSTOMER_OF",
+  "PARTNER_OF",
+  "SUBSIDIARY",
+  "BRANCH",
+  "MEMBER_OF",
+  "EXHIBITED_WITH",
+  "ATTENDED_SAME_EVENT",
+  "SAME_CLUSTER",
+] as const;
+export type AccountRelationshipType = (typeof ACCOUNT_RELATIONSHIP_TYPES)[number];
+
+// Structural account-fit band (need-independent suitability). Distinct from the
+// opportunity PriorityBand — a HIGH-fit account can still have no live need.
+export function accountFitBand(fitScore: number): "HIGH_FIT" | "MEDIUM_FIT" | "LOW_FIT" | "POOR_FIT" {
+  if (fitScore >= 70) return "HIGH_FIT";
+  if (fitScore >= 50) return "MEDIUM_FIT";
+  if (fitScore >= 30) return "LOW_FIT";
+  return "POOR_FIT";
+}
+
+// ------------------------------------------------ Directory imports (Phase 3)
+// Where a directory batch came from. LinkedIn Sales Navigator is import-only
+// (manual CSV/paste — never automated scraping, per compliance rules).
+export const DIRECTORY_SOURCES = [
+  "LINKEDIN_SN",
+  "UPLEAD",
+  "APOLLO",
+  "CLAY",
+  "TRADE_DIRECTORY",
+  "CHAMBER_OF_COMMERCE",
+  "EXPORTER_DIRECTORY",
+  "CONSTRUCTION_DIRECTORY",
+  "INDUSTRIAL_CORP_DIRECTORY",
+  "CSV",
+  "MANUAL",
+] as const;
+export type DirectorySource = (typeof DIRECTORY_SOURCES)[number];
+
+export const DIRECTORY_SOURCE_LABELS: Record<DirectorySource, string> = {
+  LINKEDIN_SN: "LinkedIn Sales Navigator",
+  UPLEAD: "UpLead",
+  APOLLO: "Apollo",
+  CLAY: "Clay",
+  TRADE_DIRECTORY: "Trade Directory",
+  CHAMBER_OF_COMMERCE: "Chamber of Commerce",
+  EXPORTER_DIRECTORY: "Exporter/Importer Directory",
+  CONSTRUCTION_DIRECTORY: "Construction Directory",
+  INDUSTRIAL_CORP_DIRECTORY: "Industrial Dev. Corp Directory",
+  CSV: "Generic CSV",
+  MANUAL: "Manual Entry",
+};
+
+export const DIRECTORY_IMPORT_STATUSES = ["DRAFT", "IMPORTED", "PROMOTED", "FAILED"] as const;
+export type DirectoryImportStatus = (typeof DIRECTORY_IMPORT_STATUSES)[number];
+
+// A directory record's qualification state. Directory results are a prospect
+// pool — they become Universe Records, never auto-enriched or auto-exported.
+export const QUALIFICATION_STATUSES = ["UNREVIEWED", "PROMOTED", "DUPLICATE", "REJECTED"] as const;
+export type QualificationStatus = (typeof QUALIFICATION_STATUSES)[number];
+
+// ------------------------------------------------ Publication sources (Phase 3)
+export const PUBLICATION_ACCESS_METHODS = ["RSS", "SEARCH", "SCRAPE", "MANUAL", "API"] as const;
+export type PublicationAccessMethod = (typeof PUBLICATION_ACCESS_METHODS)[number];
+
+export const PUBLICATION_SCRAPING_STATUSES = ["PERMITTED", "UNCERTAIN", "PROHIBITED"] as const;
+export type PublicationScrapingStatus = (typeof PUBLICATION_SCRAPING_STATUSES)[number];
+
+// ------------------------------------------------ Cold canvassing / field (Phase 4)
+export const FIELD_CLUSTER_TYPES = [
+  "INDUSTRIAL_AREA",
+  "CONSTRUCTION_CLUSTER",
+  "DEALER_MARKET",
+  "PLUMBING_SANITARYWARE_MARKET",
+  "WAREHOUSING_CLUSTER",
+  "HOSPITAL_HOTEL_CLUSTER",
+  "RESIDENTIAL_ZONE",
+  "IRRIGATION_PUMP_MARKET",
+  "TEA_REGION",
+  "NURSERY_CLUSTER",
+  "GREENHOUSE_CLUSTER",
+  "BOREWELL_MARKET",
+  "ROOFING_PEB_CLUSTER",
+  "INDUSTRIAL_PARK",
+  "PROJECT_SITE",
+] as const;
+export type FieldClusterType = (typeof FIELD_CLUSTER_TYPES)[number];
+
+export const FIELD_CLUSTER_TYPE_LABELS: Record<FieldClusterType, string> = {
+  INDUSTRIAL_AREA: "Industrial Area",
+  CONSTRUCTION_CLUSTER: "Construction Cluster",
+  DEALER_MARKET: "Dealer Market",
+  PLUMBING_SANITARYWARE_MARKET: "Plumbing / Sanitaryware Market",
+  WAREHOUSING_CLUSTER: "Warehousing Cluster",
+  HOSPITAL_HOTEL_CLUSTER: "Hospital / Hotel Cluster",
+  RESIDENTIAL_ZONE: "New Residential Zone",
+  IRRIGATION_PUMP_MARKET: "Irrigation / Pump Market",
+  TEA_REGION: "Tea-Growing Region",
+  NURSERY_CLUSTER: "Nursery Cluster",
+  GREENHOUSE_CLUSTER: "Greenhouse Cluster",
+  BOREWELL_MARKET: "Borewell Market",
+  ROOFING_PEB_CLUSTER: "Roofing / PEB Cluster",
+  INDUSTRIAL_PARK: "Industrial Park",
+  PROJECT_SITE: "Project Site",
+};
+
+export const FIELD_CAMPAIGN_STATUSES = ["PLANNED", "ACTIVE", "COMPLETED", "ARCHIVED"] as const;
+export type FieldCampaignStatus = (typeof FIELD_CAMPAIGN_STATUSES)[number];
+
+export const FIELD_VISIT_OUTCOMES = [
+  "PLANNED",
+  "SITE_ACTIVE",
+  "REQUIREMENT_CONFIRMED",
+  "RIGHT_PERSON_IDENTIFIED",
+  "CATALOGUE_SHARED",
+  "SAMPLE_REQUESTED",
+  "RATE_REQUESTED",
+  "QUOTATION_REQUESTED",
+  "DEALER_INTEREST",
+  "NO_CURRENT_REQUIREMENT",
+  "FUTURE_REQUIREMENT",
+  "WRONG_LOCATION",
+  "CLOSED_NOT_FOUND",
+  "NOT_RELEVANT",
+] as const;
+export type FieldVisitOutcome = (typeof FIELD_VISIT_OUTCOMES)[number];
+
+export const FIELD_VISIT_OUTCOME_LABELS: Record<FieldVisitOutcome, string> = {
+  PLANNED: "Planned",
+  SITE_ACTIVE: "Site exists & active",
+  REQUIREMENT_CONFIRMED: "Requirement confirmed",
+  RIGHT_PERSON_IDENTIFIED: "Right person identified",
+  CATALOGUE_SHARED: "Catalogue shared",
+  SAMPLE_REQUESTED: "Sample requested",
+  RATE_REQUESTED: "Rate requested",
+  QUOTATION_REQUESTED: "Quotation requested",
+  DEALER_INTEREST: "Dealer interest",
+  NO_CURRENT_REQUIREMENT: "No current requirement",
+  FUTURE_REQUIREMENT: "Future requirement",
+  WRONG_LOCATION: "Wrong location",
+  CLOSED_NOT_FOUND: "Closed / not found",
+  NOT_RELEVANT: "Not relevant",
+};
+
+// ------------------------------------------------ Trade fairs / events (Phase 4)
+export const EVENT_PHASES = ["PRE", "POST"] as const;
+export type EventPhase = (typeof EVENT_PHASES)[number];
+
+// Only lawful, consented lead sources — no non-consented visitor databases.
+export const EVENT_LEAD_SOURCES = [
+  "EXHIBITOR",
+  "SPONSOR",
+  "SPEAKER",
+  "PARTNER",
+  "HOSTED_BUYER",
+  "VISITOR_OPTIN",
+  "CARD_SCAN",
+  "BOOTH_ENQUIRY",
+  "MEETING_BOOKING",
+  "WEBINAR_ATTENDEE",
+  "ASSOCIATION_EVENT",
+] as const;
+export type EventLeadSource = (typeof EVENT_LEAD_SOURCES)[number];
+
+export const EVENT_LEAD_SOURCE_LABELS: Record<EventLeadSource, string> = {
+  EXHIBITOR: "Exhibitor list",
+  SPONSOR: "Sponsor list",
+  SPEAKER: "Speaker list",
+  PARTNER: "Conference partner",
+  HOSTED_BUYER: "Hosted-buyer programme",
+  VISITOR_OPTIN: "Opt-in visitor",
+  CARD_SCAN: "Business-card scan",
+  BOOTH_ENQUIRY: "Booth enquiry",
+  MEETING_BOOKING: "Meeting booking",
+  WEBINAR_ATTENDEE: "Webinar attendee",
+  ASSOCIATION_EVENT: "Association event",
+};
+
+// ------------------------------------------------ Web collectors (Phase 5)
+export const COLLECTOR_TYPES = ["TAVILY", "FIRECRAWL", "SCRAPY", "PARSEHUB", "RSS", "CSV_API", "MANUAL"] as const;
+export type CollectorType = (typeof COLLECTOR_TYPES)[number];
+
+export const COLLECTOR_TYPE_LABELS: Record<CollectorType, string> = {
+  TAVILY: "Tavily discovery",
+  FIRECRAWL: "Firecrawl extract",
+  SCRAPY: "Scrapy spider",
+  PARSEHUB: "ParseHub job",
+  RSS: "RSS feed",
+  CSV_API: "CSV / API import",
+  MANUAL: "Manual submission",
+};
+
+export const ROBOTS_STATUSES = ["ALLOWED", "DISALLOWED", "UNKNOWN"] as const;
+export type RobotsStatus = (typeof ROBOTS_STATUSES)[number];
+
+export const COLLECTOR_RUN_STATUSES = ["RUNNING", "COMPLETED", "FAILED", "BLOCKED"] as const;
+export type CollectorRunStatus = (typeof COLLECTOR_RUN_STATUSES)[number];
+
+export const COLLECTOR_RECORD_STATUSES = ["NEW", "PROMOTED_ACCOUNT", "PROMOTED_SIGNAL", "DUPLICATE", "REJECTED"] as const;
+export type CollectorRecordStatus = (typeof COLLECTOR_RECORD_STATUSES)[number];
+
+// ------------------------------------------------ Competitor mapping (Phase 6)
+// Competing pipe/fitting/tank/agri brands Ori-Plast displaces or complements.
+// Used to detect what an account already carries and frame a switch/complement
+// pitch. Not exhaustive — extend as the market map grows.
+export const COMPETITOR_BRANDS = [
+  "Astral", "Supreme", "Finolex", "Prince", "Ashirvad", "Ori-Plast", "Kisan",
+  "Jain", "Ajay", "Dutron", "Captain", "Vectus", "Sudhakar", "Skipper",
+  "Sintex", "Plasto", "Sheetal", "Penguin", "Nayara", "Apollo", "Utkarsh",
+  "Kimplas", "Reliance", "Texmo", "Kirloskar", "Crompton", "Lubi", "Sameer",
+] as const;
+
+// Relationship strength buckets for the referral graph.
+export const RELATIONSHIP_STRENGTHS = ["HIGH", "MEDIUM", "LOW"] as const;
+export type RelationshipStrength = (typeof RELATIONSHIP_STRENGTHS)[number];
+
+export const ACCOUNT_RELATIONSHIP_TYPE_LABELS: Record<string, string> = {
+  WORKED_WITH: "Worked with",
+  SUPPLIED_TO: "Supplied to",
+  CONTRACTOR_FOR: "Contractor for",
+  CONSULTANT_FOR: "Consultant for",
+  DISTRIBUTOR_OF: "Distributor of",
+  DEALER_OF: "Dealer of",
+  CUSTOMER_OF: "Customer of",
+  PARTNER_OF: "Partner of",
+  SUBSIDIARY: "Subsidiary",
+  BRANCH: "Branch",
+  MEMBER_OF: "Member of",
+  EXHIBITED_WITH: "Exhibited with",
+  ATTENDED_SAME_EVENT: "Same event",
+  SAME_CLUSTER: "Same cluster",
 };

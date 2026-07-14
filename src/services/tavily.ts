@@ -17,10 +17,30 @@ interface TavilyApiResponse {
   results?: { title: string; url: string; content: string; score?: number }[];
 }
 
+// Social/media-hosting domains never contain demand evidence we can use —
+// excluding them at the API stops them consuming result-budget at all.
+// (Directories like IndiaMART are NOT excluded: prequalification shelves
+// them as research results, which the spec allows.)
+const EXCLUDED_DOMAINS = [
+  "instagram.com",
+  "facebook.com",
+  "youtube.com",
+  "pinterest.com",
+  "scribd.com",
+  "slideshare.net",
+  "quora.com",
+  "reddit.com",
+  "tripadvisor.com",
+  "wonderslate.com",
+];
+
 export async function tavilySearch(params: {
   query: string;
   maxResults: number;
   leadType: string; // used only to pick the right mock fixture
+  // News-recency mode for announcement/award/progress variant classes:
+  // fresher results, news-indexed sources.
+  recentNews?: boolean;
 }): Promise<ConnectorResult<TavilyResult[]>> {
   if (isMocked("TAVILY")) {
     // Rank fixtures by query-term overlap so different campaigns/variants get
@@ -56,11 +76,14 @@ export async function tavilySearch(params: {
     headers: { Authorization: `Bearer ${key}` },
     body: {
       query: params.query,
-      search_depth: "basic",
+      search_depth: "advanced", // richer snippets → far better free pre-scoring
       max_results: Math.min(params.maxResults, 20),
       include_answer: false,
+      exclude_domains: EXCLUDED_DOMAINS,
+      ...(params.recentNews ? { topic: "news", days: 90 } : {}),
     },
     requestSummary: params.query,
+    creditCost: 2, // advanced depth costs 2 Tavily credits
   });
   if (!res.ok) return res;
 
