@@ -87,7 +87,9 @@ export function rulesLeadDecision(f: { score: number }): TriageRec {
 // -------------------------------------------------------------- LLM path
 const TRIAGE_SYSTEM = `You are a sales-operations triage assistant for Ori-Plast Limited, an Indian pipes & fittings manufacturer. A human reviews a queue of items and takes one action per item. Given the facts for one item, recommend the single best action from the allowed list, a confidence in [0,1], and one or two sentences of plain-English reasoning a salesperson can act on. Be conservative: when the facts are weak or ambiguous, prefer the safer action (watchlist/skip/dismiss) and a lower confidence. Never invent facts not present in the input. You are advising only — a human confirms every action.`;
 
-const numField = { type: "number", minimum: 0, maximum: 1 } as const;
+// Anthropic structured-output rejects minimum/maximum on number types, so the
+// range is enforced by validateRecommendation's clamp01, not the schema.
+const numField = { type: "number" } as const;
 const strField = { type: "string" } as const;
 
 function triageSchema(queue: AgentQueue): Record<string, unknown> {

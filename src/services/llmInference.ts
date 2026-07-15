@@ -99,7 +99,10 @@ export interface AnalysisInput {
 const str = { type: "string" } as const;
 const strN = { type: ["string", "null"] } as const;
 const bool = { type: "boolean" } as const;
-const num01 = { type: "number", minimum: 0, maximum: 1 } as const;
+// NB: Anthropic structured-output rejects minimum/maximum on number types
+// (400 invalid_request_error). Range is enforced downstream by clamp01 in
+// validateAnalysis, so the schema declares the type only.
+const num01 = { type: "number" } as const;
 const en = (values: readonly string[]) => ({ type: "string", enum: [...values] });
 const enN = (values: readonly string[]) => ({ type: ["string", "null"], enum: [...values, null] });
 const obj = (properties: Record<string, unknown>) => ({
