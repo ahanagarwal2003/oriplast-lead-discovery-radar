@@ -17,6 +17,7 @@ const FIELDS: { key: string; label: string; type: "number" | "text" | "bool"; se
   { key: "minScoreForApollo", label: "Minimum score for Apollo", type: "number", section: "Score thresholds" },
   { key: "defaultMinScoreThreshold", label: "Default campaign minimum score", type: "number", section: "Score thresholds" },
   { key: "manualApprovalRequired", label: "Manual approval required before enrichment", type: "bool", section: "Approvals" },
+  { key: "agentTriageEnabled", label: "Agent triage (copilot) — LLM proposes queue decisions; you confirm", type: "bool", section: "Approvals" },
   { key: "defaultDomesticGeographies", label: "Default domestic geographies", type: "text", section: "Defaults" },
   { key: "defaultExportGeographies", label: "Default export geographies", type: "text", section: "Defaults" },
 ];

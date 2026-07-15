@@ -6,11 +6,14 @@ import { isConfigured, isMocked } from "@/lib/env";
 import { PageTitle, SectionTitle, Table, Td } from "@/components/Table";
 import { ActionButton } from "@/components/ActionButton";
 import { ScorePill, EnrichBadge, RiskBadge } from "@/components/badges";
+import { AgentSuggestion } from "@/components/AgentSuggestion";
+import { AgentTriageButton } from "@/components/AgentTriageButton";
+import type { AgentAction } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
 export default async function EnrichmentPage() {
-  const [queue, minClay, minApollo, clayLimit, apolloLimit, clayUsed, apolloUsed] = await Promise.all([
+  const [queue, minClay, minApollo, clayLimit, apolloLimit, clayUsed, apolloUsed, recs] = await Promise.all([
     prisma.discoveredLead.findMany({
       where: {
         status: { in: ["NEEDS_ENRICHMENT", "ENRICHMENT_IN_PROGRESS", "ENRICHED", "QUALIFIED", "NEEDS_VERIFICATION"] },
@@ -31,7 +34,9 @@ export default async function EnrichmentPage() {
     getSettingInt("maxApolloEnrichmentsPerDay"),
     usedToday("CLAY"),
     usedToday("APOLLO"),
+    prisma.agentRecommendation.findMany({ where: { queue: "ENRICHMENT", status: "PENDING" } }),
   ]);
+  const recByTarget = new Map(recs.map((r) => [r.targetId, r]));
 
   const approvalQueue = queue.filter((l) => l.enrichmentStatus !== "ENRICHED");
   const enriched = queue.filter((l) => l.enrichmentStatus === "ENRICHED");
@@ -40,7 +45,8 @@ export default async function EnrichmentPage() {
     <div>
       <PageTitle
         title="Enrichment Queue"
-        subtitle={`Clay first (score ≥ ${minClay}), Apollo only for the best leads (score ≥ ${minApollo}) where Clay found too few decision-makers. Nothing runs without your approval.`}
+        subtitle={`Clay first (score ≥ ${minClay}), Apollo only for the best leads (score ≥ ${minApollo}) where Clay found too few decision-makers. Nothing runs without your approval — the agent only recommends.`}
+        actions={<AgentTriageButton queue="ENRICHMENT" />}
       />
 
       <div className="mb-4 flex flex-wrap gap-3 text-sm">
@@ -94,6 +100,12 @@ export default async function EnrichmentPage() {
               <Td className="text-xs font-medium">{suggestedTool}</Td>
               <Td className="text-xs text-slate-500">{suggestedTool === "—" ? "—" : `1 ${suggestedTool} credit`}</Td>
               <Td>
+                {recByTarget.get(l.id) && (
+                  <AgentSuggestion
+                    recId={recByTarget.get(l.id)!.id} queue="ENRICHMENT" action={recByTarget.get(l.id)!.action as AgentAction}
+                    confidence={recByTarget.get(l.id)!.confidence} reasoning={recByTarget.get(l.id)!.reasoning} source={recByTarget.get(l.id)!.source} targetId={l.id}
+                  />
+                )}
                 <div className="flex flex-col gap-1">
                   {clayEligible && <ActionButton url={`/api/leads/${l.id}/enrich`} body={{ tool: "CLAY" }} label="Approve Clay" variant="success" small />}
                   {apolloEligible && <ActionButton url={`/api/leads/${l.id}/enrich`} body={{ tool: "APOLLO" }} label="Approve Apollo" variant="warn" small />}

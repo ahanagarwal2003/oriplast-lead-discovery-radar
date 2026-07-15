@@ -82,6 +82,24 @@ Keys are never hardcoded or displayed — the Settings page shows presence only.
 7. Approve leads (lead pages or lead detail) → message drafts are auto-generated (copy-only).
 8. **Approved Leads Export** → download the 23-column CSV/Excel compatible with the Lead Command Center. Exported leads flip to "Exported" status.
 
+## Autonomous runs (scheduler)
+
+Discovery can run itself. Give a campaign a **Weekly** or **Monthly** recurrence on the
+Search Campaigns page (the Schedule column), then drive the scheduler from any external cron:
+
+```bash
+curl -XPOST http://localhost:3000/api/cron/tick -H "x-cron-secret: $CRON_SECRET"
+```
+
+Each tick runs every campaign whose interval has elapsed (`isDue`) and whose `[startDate, endDate]`
+window is open. It is **idempotent** — a campaign is never re-run within its interval, so an
+over-eager cron costs nothing. Drive it from system `cron`, Vercel Cron, or a Claude Code `/loop`.
+
+**Only discovery is automated.** A tick calls `runCampaign` (Tavily → prequalify → pre-score → Source
+Review Queue) and nothing downstream: Firecrawl, Clay, and Apollo credits are never spent
+autonomously. Enrichment stays 100% human-approved. Leave `CRON_SECRET` blank for open local access;
+set it in production so only your cron can trigger runs.
+
 ## What is live vs stubbed
 
 | Connector | Status |

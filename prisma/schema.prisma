@@ -1049,3 +1049,25 @@ model AccountRelationship {
   @@index([fromCompanyId])
   @@index([toCompanyId])
 }
+
+// ==== v3 — Agentic triage (copilot) ====
+// Advisory recommendation the triage agent produces for one pending review-queue
+// item. It NEVER mutates a domain row; a human confirms it through the existing
+// decision endpoint. One live rec per (queue,target); re-running upserts.
+model AgentRecommendation {
+  id          String    @id @default(cuid())
+  queue       String // AgentQueue
+  targetId    String // rawResultId | duplicateCandidateId | leadId | contactId
+  action      String // AgentAction (recommended)
+  confidence  Float // 0..1
+  reasoning   String // short human-readable rationale
+  evidence    String? // JSON: the gate/score facts the model saw
+  source      String    @default("RULES") // RULES | LLM — how it was produced
+  status      String    @default("PENDING") // AgentRecStatus
+  humanAction String? // what the human actually did (override tracking)
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  @@unique([queue, targetId])
+  @@index([queue, status])
+}

@@ -2,20 +2,26 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { PageTitle, Table, Td } from "@/components/Table";
 import { ActionButton } from "@/components/ActionButton";
-import { PERSONA_LABELS, type PersonaCategory } from "@/lib/constants";
+import { AgentSuggestion } from "@/components/AgentSuggestion";
+import { AgentTriageButton } from "@/components/AgentTriageButton";
+import { PERSONA_LABELS, type PersonaCategory, type AgentAction } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
 export default async function ContactsPage() {
-  const contacts = await prisma.contact.findMany({
-    orderBy: { createdAt: "desc" },
-    take: 200,
-    include: { company: true, lead: { select: { id: true, projectName: true, leadType: true } } },
-  });
+  const [contacts, recs] = await Promise.all([
+    prisma.contact.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      include: { company: true, lead: { select: { id: true, projectName: true, leadType: true } } },
+    }),
+    prisma.agentRecommendation.findMany({ where: { queue: "CONTACT", status: "PENDING" } }),
+  ]);
+  const recByTarget = new Map(recs.map((r) => [r.targetId, r]));
 
   return (
     <div>
-      <PageTitle title="Contact Review" subtitle="Contacts found by enrichment. Keep the useful ones — kept contacts flow into exports and messages." />
+      <PageTitle title="Contact Review" subtitle="Contacts found by enrichment. Keep the useful ones — kept contacts flow into exports and messages." actions={<AgentTriageButton queue="CONTACT" />} />
 
       <Table
         headers={["Contact", "Company", "Persona", "Email", "Phone", "Profile", "Source", "Lead", "Outreach", "Decision"]}
@@ -49,6 +55,12 @@ export default async function ContactsPage() {
             </Td>
             <Td className="text-xs">{c.outreachType ?? "—"}</Td>
             <Td>
+              {recByTarget.get(c.id) && (
+                <AgentSuggestion
+                  recId={recByTarget.get(c.id)!.id} queue="CONTACT" action={recByTarget.get(c.id)!.action as AgentAction}
+                  confidence={recByTarget.get(c.id)!.confidence} reasoning={recByTarget.get(c.id)!.reasoning} source={recByTarget.get(c.id)!.source} targetId={c.id}
+                />
+              )}
               <div className="flex gap-1">
                 {c.status !== "KEPT" && <ActionButton url={`/api/contacts/${c.id}`} method="PATCH" body={{ status: "KEPT" }} label="Keep" variant="success" small />}
                 {c.status !== "REJECTED" && <ActionButton url={`/api/contacts/${c.id}`} method="PATCH" body={{ status: "REJECTED" }} label="Reject" variant="danger" small />}

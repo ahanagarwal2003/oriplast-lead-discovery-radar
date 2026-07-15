@@ -3,6 +3,9 @@ import { getSettingInt } from "@/lib/settings";
 import { PageTitle, Table, Td } from "@/components/Table";
 import { ActionButton } from "@/components/ActionButton";
 import { RiskBadge, ScorePill } from "@/components/badges";
+import { AgentSuggestion } from "@/components/AgentSuggestion";
+import { AgentTriageButton } from "@/components/AgentTriageButton";
+import type { AgentAction } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +13,7 @@ export default async function SourceReviewPage({ searchParams }: { searchParams:
   const { status } = await searchParams;
   const filter = status ?? "ALL";
 
-  const [results, minFirecrawl] = await Promise.all([
+  const [results, minFirecrawl, recs] = await Promise.all([
     prisma.rawSearchResult.findMany({
       where: filter === "ALL" ? {} : { processingStatus: filter },
       orderBy: [{ preScore: "desc" }, { discoveredAt: "desc" }],
@@ -22,7 +25,9 @@ export default async function SourceReviewPage({ searchParams }: { searchParams:
       },
     }),
     getSettingInt("minScoreForFirecrawl"),
+    prisma.agentRecommendation.findMany({ where: { queue: "SOURCE_REVIEW", status: "PENDING" } }),
   ]);
+  const recByTarget = new Map(recs.map((r) => [r.targetId, r]));
 
   const filters = ["ALL", "NEW", "EXTRACTED", "CONVERTED", "SKIPPED_LOW_SCORE", "REJECTED", "WATCHLIST"];
 
@@ -31,6 +36,7 @@ export default async function SourceReviewPage({ searchParams }: { searchParams:
       <PageTitle
         title="Source Review Queue"
         subtitle={`Raw discovery results. Extract with Firecrawl (pre-score ≥ ${minFirecrawl} only), then convert good sources into leads.`}
+        actions={<AgentTriageButton queue="SOURCE_REVIEW" />}
       />
 
       <div className="mb-4 flex flex-wrap gap-2">
@@ -53,6 +59,7 @@ export default async function SourceReviewPage({ searchParams }: { searchParams:
           const products: string[] = r.productMatch ? JSON.parse(r.productMatch) : [];
           const extracted = r.sourcePages[0];
           const canExtract = r.preScore >= minFirecrawl && r.duplicateRisk !== "HIGH" && !extracted && !r.lead;
+          const rec = recByTarget.get(r.id);
           return (
             <tr key={r.id} className="hover:bg-slate-50">
               <Td className="max-w-48">
@@ -76,6 +83,12 @@ export default async function SourceReviewPage({ searchParams }: { searchParams:
               <Td><RiskBadge risk={r.duplicateRisk} /></Td>
               <Td className="text-xs">{r.processingStatus.replace(/_/g, " ")}</Td>
               <Td>
+                {rec && (
+                  <AgentSuggestion
+                    recId={rec.id} queue="SOURCE_REVIEW" action={rec.action as AgentAction}
+                    confidence={rec.confidence} reasoning={rec.reasoning} source={rec.source} targetId={r.id}
+                  />
+                )}
                 <div className="flex flex-wrap gap-1">
                   {canExtract && <ActionButton url={`/api/results/${r.id}/extract`} label="Extract (Firecrawl)" variant="warn" small />}
                   {!r.lead && r.processingStatus !== "REJECTED" && (

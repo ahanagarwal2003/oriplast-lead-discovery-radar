@@ -657,6 +657,10 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   defaultDomesticGeographies: PRIORITY_STATES.slice(0, 5).join(", "),
   defaultExportGeographies: PRIORITY_EXPORT_COUNTRIES.slice(0, 5).join(", "),
   defaultMinScoreThreshold: "50",
+  // Agentic triage (copilot): kill-switch for the LLM that proposes queue
+  // decisions. Off by default — every agent capability is opt-in, matching
+  // manualApprovalRequired. When off, "Run agent triage" returns disabled.
+  agentTriageEnabled: "false",
 };
 
 // ===========================================================================
@@ -1026,6 +1030,80 @@ export const COMPETITOR_BRANDS = [
 // Relationship strength buckets for the referral graph.
 export const RELATIONSHIP_STRENGTHS = ["HIGH", "MEDIUM", "LOW"] as const;
 export type RelationshipStrength = (typeof RELATIONSHIP_STRENGTHS)[number];
+
+// ===========================================================================
+// v3 — Autonomous discovery (scheduler)
+// A campaign with a recurrence runs itself on an interval via /api/cron/tick.
+// null recurrence = one-off (manual "Run now" only). Only discovery (Tavily)
+// is automated; every downstream credit-spend stays human-gated.
+// ===========================================================================
+export const RECURRENCE_VALUES = ["WEEKLY", "MONTHLY"] as const;
+export type Recurrence = (typeof RECURRENCE_VALUES)[number];
+
+// Interval length per recurrence, in days (MONTHLY ≈ one month).
+export const RECURRENCE_INTERVAL_DAYS: Record<Recurrence, number> = {
+  WEEKLY: 7,
+  MONTHLY: 30,
+};
+
+export const RECURRENCE_LABELS: Record<string, string> = {
+  WEEKLY: "Weekly",
+  MONTHLY: "Monthly",
+};
+
+// ===========================================================================
+// v3 — Agentic triage (copilot)
+// An LLM proposes the decision a human makes in each review queue. It writes an
+// advisory AgentRecommendation only — nothing mutates until a human confirms,
+// which routes through the existing decision endpoints (and their gates/audit).
+// The agent NEVER spends Clay/Apollo credit; enrichment stays human-approved.
+// ===========================================================================
+export const AGENT_QUEUES = ["SOURCE_REVIEW", "DUPLICATE", "ENRICHMENT", "CONTACT", "LEAD_DECISION"] as const;
+export type AgentQueue = (typeof AGENT_QUEUES)[number];
+
+export const AGENT_ACTIONS = [
+  "EXTRACT", "CONVERT", "REJECT", "WATCHLIST", // source review
+  "MERGE", "DISMISS", // duplicate review
+  "ENRICH_CLAY", "ENRICH_APOLLO", "SKIP_ENRICH", // enrichment (recommendation only)
+  "KEEP", // contact review (REJECT reused)
+  "APPROVE", "QUALIFY", // lead decision (REJECT / WATCHLIST reused)
+] as const;
+export type AgentAction = (typeof AGENT_ACTIONS)[number];
+
+export const AGENT_REC_STATUSES = ["PENDING", "ACCEPTED", "OVERRIDDEN", "EXPIRED"] as const;
+export type AgentRecStatus = (typeof AGENT_REC_STATUSES)[number];
+
+// Which actions are legal for each queue (validation + schema enum scope).
+export const AGENT_QUEUE_ACTIONS: Record<AgentQueue, readonly AgentAction[]> = {
+  SOURCE_REVIEW: ["EXTRACT", "CONVERT", "REJECT", "WATCHLIST"],
+  DUPLICATE: ["MERGE", "DISMISS"],
+  ENRICHMENT: ["ENRICH_CLAY", "ENRICH_APOLLO", "SKIP_ENRICH"],
+  CONTACT: ["KEEP", "REJECT"],
+  LEAD_DECISION: ["APPROVE", "REJECT", "WATCHLIST", "QUALIFY"],
+};
+
+export const AGENT_ACTION_LABELS: Record<AgentAction, string> = {
+  EXTRACT: "Extract (Firecrawl)",
+  CONVERT: "Approve → Lead",
+  REJECT: "Reject",
+  WATCHLIST: "Watchlist",
+  MERGE: "Merge duplicate",
+  DISMISS: "Not a duplicate",
+  ENRICH_CLAY: "Enrich with Clay",
+  ENRICH_APOLLO: "Enrich with Apollo",
+  SKIP_ENRICH: "Skip enrichment",
+  KEEP: "Keep contact",
+  APPROVE: "Approve for outreach",
+  QUALIFY: "Qualify",
+};
+
+export const AGENT_QUEUE_LABELS: Record<AgentQueue, string> = {
+  SOURCE_REVIEW: "Source Review",
+  DUPLICATE: "Duplicate Review",
+  ENRICHMENT: "Enrichment Approval",
+  CONTACT: "Contact Review",
+  LEAD_DECISION: "Lead Decision",
+};
 
 export const ACCOUNT_RELATIONSHIP_TYPE_LABELS: Record<string, string> = {
   WORKED_WITH: "Worked with",

@@ -4,7 +4,16 @@ import { isConfigured, isMocked } from "@/lib/env";
 import { PageTitle, SectionTitle, Table, Td } from "@/components/Table";
 import { ActionButton } from "@/components/ActionButton";
 import { CampaignForm } from "@/components/CampaignForm";
-import { CAMPAIGN_TYPE_LABELS, type CampaignType } from "@/lib/constants";
+import { ScheduleControl } from "@/components/ScheduleControl";
+import { CAMPAIGN_TYPE_LABELS, RECURRENCE_INTERVAL_DAYS, type CampaignType, type Recurrence } from "@/lib/constants";
+
+// Next scheduled run for a recurring campaign (null = not recurring).
+function nextRunLabel(recurrence: string | null, lastRunAt: Date | null): string | null {
+  if (!recurrence || !(recurrence in RECURRENCE_INTERVAL_DAYS)) return null;
+  if (!lastRunAt) return "Due now";
+  const next = new Date(lastRunAt.getTime() + RECURRENCE_INTERVAL_DAYS[recurrence as Recurrence] * 86400000);
+  return next.getTime() <= Date.now() ? "Due now" : next.toLocaleDateString();
+}
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +71,13 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
               <span className={`text-xs font-medium ${c.status === "ACTIVE" ? "text-emerald-600" : "text-slate-400"}`}>{c.status}</span>
             </Td>
             <Td className="text-xs">
+              <ScheduleControl campaignId={c.id} recurrence={c.recurrence} />
+              {(() => {
+                const nr = nextRunLabel(c.recurrence, c.lastRunAt);
+                return nr ? <div className={`mt-0.5 ${nr === "Due now" ? "text-amber-600" : "text-slate-400"}`}>Next: {nr}</div> : null;
+              })()}
+            </Td>
+            <Td className="text-xs">
               {c.lastRunAt ? new Date(c.lastRunAt).toLocaleString() : "Never"}
               {lastRun && <div className="text-slate-400">{lastRun._count.results} results · {lastRun.status}</div>}
             </Td>
@@ -75,13 +91,13 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
         );
       });
 
-  const headers = ["Campaign", "Type", "Engine", "Geography", "Query variants", "Funnel", "Status", "Last run", "Actions"];
+  const headers = ["Campaign", "Type", "Engine", "Geography", "Query variants", "Funnel", "Status", "Schedule", "Last run", "Actions"];
 
   return (
     <div>
       <PageTitle
         title="Search Campaigns"
-        subtitle="Reusable discovery & prospecting campaigns across every channel. Runs are manual in v1 — results land in the Source Review Queue; funnel metrics roll up per campaign."
+        subtitle="Reusable discovery & prospecting campaigns across every channel. Run manually with 'Run now', or set a Weekly/Monthly schedule and let /api/cron/tick run them autonomously (discovery only — enrichment stays human-approved). Results land in the Source Review Queue."
         actions={<CampaignForm />}
       />
 

@@ -23,6 +23,11 @@ import {
   EVENT_LEAD_SOURCES,
   COLLECTOR_TYPES,
   ACCOUNT_RELATIONSHIP_TYPES,
+  RECURRENCE_VALUES,
+  AGENT_QUEUES,
+  AGENT_REC_STATUSES,
+  AGENT_QUEUE_ACTIONS,
+  type AgentQueue,
 } from "../src/lib/constants";
 
 let failures = 0;
@@ -230,6 +235,49 @@ async function main() {
   const activeLogistic = await prisma.propensityModel.findFirst({ where: { isActive: true, modelType: "LOGISTIC" } });
   const logisticUndertrained = activeLogistic && activeLogistic.trainingRecordCount < 200;
   check("No active LOGISTIC model trained on <200 records", !logisticUndertrained, logisticUndertrained ? `${activeLogistic!.trainingRecordCount} records` : undefined);
+
+  // 16. v3 — Autonomous discovery (scheduler)
+  const recurring = await prisma.discoveryCampaign.findMany({
+    where: { recurrence: { not: null } },
+    select: { id: true, recurrence: true, queryTemplate: true, _count: { select: { variants: true } } },
+  });
+  const badRecurrence = recurring.filter((c) => !(RECURRENCE_VALUES as readonly string[]).includes(c.recurrence!)).length;
+  check("Recurring campaigns have valid recurrence values", badRecurrence === 0, badRecurrence ? `${badRecurrence} invalid` : undefined);
+  // A scheduled campaign must have something to run: variants or a query template.
+  const noSource = recurring.filter((c) => c._count.variants === 0 && !c.queryTemplate?.trim()).length;
+  check("Recurring campaigns have a query source", noSource === 0, noSource ? `${noSource} missing variants + template` : undefined);
+
+  // 17. v3 — Agentic triage (copilot)
+  const agentRecs = await prisma.agentRecommendation.findMany({ select: { queue: true, targetId: true, action: true, status: true } });
+  const badQueue = agentRecs.filter((r) => !(AGENT_QUEUES as readonly string[]).includes(r.queue)).length;
+  const badRecStatus = agentRecs.filter((r) => !(AGENT_REC_STATUSES as readonly string[]).includes(r.status)).length;
+  check("Agent recommendations have valid queue + status", badQueue + badRecStatus === 0, `badQueue:${badQueue} badStatus:${badRecStatus}`);
+
+  const badAgentAction = agentRecs.filter((r) => {
+    const allowed = AGENT_QUEUE_ACTIONS[r.queue as AgentQueue] as readonly string[] | undefined;
+    return !allowed || !allowed.includes(r.action);
+  }).length;
+  check("Agent recommendation actions are valid for their queue", badAgentAction === 0, badAgentAction ? `${badAgentAction} invalid` : undefined);
+
+  // Every recommendation must point at a live row in the queue's source table.
+  const arRawIds = new Set((await prisma.rawSearchResult.findMany({ select: { id: true } })).map((r) => r.id));
+  const arDupIds = new Set((await prisma.duplicateCandidate.findMany({ select: { id: true } })).map((r) => r.id));
+  const arLeadIds = new Set((await prisma.discoveredLead.findMany({ select: { id: true } })).map((r) => r.id));
+  const arContactIds = new Set((await prisma.contact.findMany({ select: { id: true } })).map((r) => r.id));
+  const targetTable: Record<string, Set<string>> = { SOURCE_REVIEW: arRawIds, DUPLICATE: arDupIds, ENRICHMENT: arLeadIds, LEAD_DECISION: arLeadIds, CONTACT: arContactIds };
+  const orphanRecs = agentRecs.filter((r) => !targetTable[r.queue]?.has(r.targetId)).length;
+  check("Agent recommendations target a live row", orphanRecs === 0, orphanRecs ? `${orphanRecs} orphans` : undefined);
+
+  // Copilot-never-spends: any ACCEPTED enrich recommendation must correspond to
+  // a human ENRICH_APPROVE decision — proof the credit was spent via the human
+  // approval path, never by the agent.
+  const acceptedEnrich = agentRecs.filter((r) => r.status === "ACCEPTED" && (r.action === "ENRICH_CLAY" || r.action === "ENRICH_APOLLO"));
+  let unapprovedEnrich = 0;
+  for (const r of acceptedEnrich) {
+    const approved = await prisma.approvalDecision.count({ where: { leadId: r.targetId, decision: "ENRICH_APPROVE" } });
+    if (approved === 0) unapprovedEnrich++;
+  }
+  check("No accepted enrich recommendation bypassed human approval", unapprovedEnrich === 0, unapprovedEnrich ? `${unapprovedEnrich} unapproved` : undefined);
 
   console.log(failures === 0 ? "\nAUDIT CLEAN" : `\nAUDIT FAILED: ${failures} check(s)`);
   if (failures > 0) process.exitCode = 1;

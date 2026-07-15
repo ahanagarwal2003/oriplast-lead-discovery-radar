@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { PageTitle, SectionTitle, Table, Td } from "@/components/Table";
 import { ActionButton } from "@/components/ActionButton";
+import { AgentSuggestion } from "@/components/AgentSuggestion";
+import type { AgentAction } from "@/lib/constants";
 import { CopyButton } from "@/components/CopyButton";
 import { StatusBadge, PriorityBadge, ScorePill, EnrichBadge, RiskBadge, WindowBadge, StageBadge, TierBadge } from "@/components/badges";
 import {
@@ -51,6 +53,8 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   });
   if (!lead) notFound();
 
+  const decisionRec = await prisma.agentRecommendation.findFirst({ where: { queue: "LEAD_DECISION", targetId: id, status: "PENDING" } });
+
   const sourceUrls: string[] = lead.sourceUrls ? JSON.parse(lead.sourceUrls) : [];
   const catalogues: string[] = lead.suggestedCatalogues ? JSON.parse(lead.suggestedCatalogues) : [];
   const engineData: Record<string, unknown> = lead.engineData ? JSON.parse(lead.engineData) : {};
@@ -73,6 +77,14 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           <div className="flex flex-wrap gap-2">
             {!["APPROVED_FOR_OUTREACH", "EXPORTED", "REJECTED"].includes(lead.status) && (
               <>
+                {decisionRec && (
+                  <div className="w-full">
+                    <AgentSuggestion
+                      recId={decisionRec.id} queue="LEAD_DECISION" action={decisionRec.action as AgentAction}
+                      confidence={decisionRec.confidence} reasoning={decisionRec.reasoning} source={decisionRec.source} targetId={lead.id}
+                    />
+                  </div>
+                )}
                 <ActionButton url={`/api/leads/${lead.id}/decision`} body={{ decision: "APPROVE" }} label="Approve for Outreach" variant="success" />
                 <ActionButton url={`/api/leads/${lead.id}/decision`} body={{ decision: "REJECT" }} label="Reject" variant="danger" />
                 <ActionButton url={`/api/leads/${lead.id}/decision`} body={{ decision: "WATCHLIST" }} label="Watchlist" variant="neutral" />
