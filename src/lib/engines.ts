@@ -182,17 +182,21 @@ export const ENGINE_REGISTRY: Record<LeadEngineType, EngineConfig> = {
       "This lead should be an overseas importer, distributor, wholesaler, EPC/MEP contractor or project supplier that buys or stocks products relevant to Ori-Plast (PVC/CPVC/HDPE pipes and fittings, sanitaryware, tanks, irrigation, hoses). A strong export lead has at least two of: relevant products on website, relevant brands carried, importer/distributor language, warehouse or branch network, relevant project portfolio, procurement contact, recent activity, direct-import evidence, or a product gap Ori-Plast can fill. Note brands carried, countries served, and the market gap.",
     defaultGeographies: ["UAE", "Bangladesh"],
     variantTemplates: {
-      PRODUCT_LISTING: "{geography} PVC CPVC HDPE pipes fittings distributor importer supplier",
-      DISTRIBUTOR_BRANDS: "{geography} plumbing material distributor brands pipes warehouse",
-      ANNOUNCEMENT: "{geography} building material trading company new warehouse branch {year}",
-      PROCUREMENT: "{geography} importer seeking pipe manufacturer supplier partnership {year}",
-      HIRING: "{geography} building materials company hiring procurement import manager {year}",
-      HISTORICAL: "{geography} water project pipes supplied contractor supplier",
-      EXPANSION: "{geography} sanitaryware plumbing distributor expansion {year}",
+      // Target buyers with a why-now (new warehouse, tender, hiring, expansion)
+      // or a brand-switch opening — not generic "pipes supplier" pages, which
+      // return competitors and directory listicles.
+      DISTRIBUTOR_BRANDS: "{geography} plumbing pipes distributor carries Astral Supreme Finolex Prince Ashirvad",
+      ANNOUNCEMENT: "{geography} building material distributor new warehouse branch opening {year}",
+      PROCUREMENT: "{geography} construction housing project pipes fittings supply tender {year}",
+      HIRING: "{geography} pipes plumbing distributor hiring import procurement manager {year}",
+      EXPANSION: "{geography} plumbing sanitaryware distributor expansion new showroom {year}",
+      PRODUCT_LISTING: "{geography} authorized pipes fittings distributor dealer plumbing CPVC HDPE {year}",
+      HISTORICAL: "{geography} villa township project plumbing pipes supplied contractor",
     },
     prequalKeywords: {
       demand: ["distributor", "importer", "wholesaler", "trading", "supplier", "stockist", "dealer", "contractor", "export", "import"],
-      disqualify: [],
+      // A page describing its own manufacturing is a competitor, not a buyer.
+      disqualify: ["we manufacture", "our manufacturing facility", "manufacturer exporter", "indian exporter"],
     },
     productCategories: ["PVC/uPVC pipes", "CPVC pipes and fittings", "HDPE/MDPE pipes", "SWR pipes and drainage", "PTMT taps/fittings", "CP bath fittings", "Tanks and water management", "Garden/suction hose", "Sprinkler pipes"],
     strategicProducts: ["CPVC pipes and fittings", "PVC/uPVC pipes", "HDPE/MDPE pipes"],

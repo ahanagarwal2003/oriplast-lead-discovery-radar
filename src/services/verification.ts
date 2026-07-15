@@ -13,6 +13,16 @@ export type PrequalDisposition = "PREQUALIFIED" | "REJECTED" | "RESEARCH_RESULT"
 const JUNK_DOMAINS = ["facebook.com", "instagram.com", "youtube.com", "pinterest.", "quora.com", "reddit.com", "tripadvisor"];
 const DIRECTORY_DOMAINS = ["indiamart", "justdial", "tradeindia", "exportersindia", "yellowpages", "sulekha", "alibaba.com"];
 const JUNK_CONTENT = ["top 10", "best restaurants", "tourist", "travel guide", "recipe", "things to do", "movie", "cricket"];
+// Seller / competitor / marketplace pages: another company selling pipes is a
+// competitor, not a buyer. These are pipe-seller-specific multiword phrases
+// (never bare "manufacturer") so they don't reject genuine buyers/projects that
+// merely mention a manufacturer. Applied to every engine.
+const SELLER_JUNK = [
+  "top 20", "top 5 ", "best pipe manufacturer", "leading manufacturer",
+  "manufacturer & supplier", "manufacturers & suppliers", "manufacturer and supplier",
+  "manufacturer & exporter", "pipe manufacturer", "pipes manufacturer", "fittings manufacturer",
+  "for sale", "buy online", "price list", "wholesale price", "b2b marketplace", "made in china",
+];
 const STALE_ONLY = ["completed in 2019", "completed in 2020", "completed in 2021", "completed in 2022", "inaugurated in 2019", "inaugurated in 2020", "inaugurated in 2021", "inaugurated in 2022", "was built in"];
 const FRESH_HINTS = ["2026", "2027", "announced", "upcoming", "will", "to be", "expansion", "tender", "seeking", "hiring", "new"];
 
@@ -28,6 +38,9 @@ export function prequalifyResult(input: {
 
   if (JUNK_DOMAINS.some((d) => url.includes(d)) || JUNK_CONTENT.some((s) => text.includes(s))) {
     return { disposition: "REJECTED", reasons: ["Social/lifestyle/blog content — not a demand source"] };
+  }
+  if (SELLER_JUNK.some((s) => text.includes(s))) {
+    return { disposition: "REJECTED", reasons: ["Competitor / seller / marketplace page — sells pipes, does not buy them"] };
   }
   if (config.prequalKeywords.disqualify.some((k) => text.includes(k))) {
     return { disposition: "REJECTED", reasons: ["Engine disqualifier keyword matched"] };
