@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getSettingInt } from "@/lib/settings";
-import { usedToday, creditUsageSummary } from "@/services/creditControl";
+import { usedToday, creditUsageSummary, llmSpendTotals } from "@/services/creditControl";
 import { WindowBadge } from "@/components/badges";
 import { PROCUREMENT_WINDOW_LABELS, type ProcurementWindow } from "@/lib/constants";
 import { KpiCard } from "@/components/KpiCard";
@@ -54,6 +54,7 @@ export default async function DashboardPage() {
     totalLeads,
     totalEnriched,
     totalApproved,
+    llmSpend,
   ] = await Promise.all([
     prisma.discoveredLead.count({ where: { createdAt: { gte: today } } }),
     prisma.discoveredLead.count({ where: { createdAt: { gte: today }, leadType: "DOMESTIC" } }),
@@ -93,6 +94,7 @@ export default async function DashboardPage() {
     prisma.discoveredLead.count(),
     prisma.discoveredLead.count({ where: { enrichmentStatus: "ENRICHED" } }),
     prisma.discoveredLead.count({ where: { status: { in: ["APPROVED_FOR_OUTREACH", "EXPORTED"] } } }),
+    llmSpendTotals(),
   ]);
 
   const leadRow = (l: (typeof topNewToday)[number]) => (
@@ -146,7 +148,13 @@ export default async function DashboardPage() {
       </div>
 
       <SectionTitle>Credit usage today</SectionTitle>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
+        <KpiCard
+          label="Claude API spend"
+          value={`$${llmSpend.allTimeCost.toFixed(llmSpend.allTimeCost < 1 ? 4 : 2)}`}
+          hint={`all-time · $${llmSpend.todayCost.toFixed(llmSpend.todayCost < 1 ? 4 : 2)} today · ${llmSpend.allTimeCalls} calls · this app only`}
+          accent="text-violet-600"
+        />
         <KpiCard label="Tavily searches" value={tavilyToday} />
         <KpiCard label="Firecrawl pages" value={firecrawlToday} />
         <KpiCard

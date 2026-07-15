@@ -158,3 +158,21 @@ export async function creditUsageSummary() {
   }
   return byTool;
 }
+
+// Cumulative real (non-mock) Claude LLM spend logged by THIS app, in USD.
+// This is an estimate from token usage per call — it reflects only calls made
+// through this app, not your whole Anthropic Console account. For the
+// authoritative account balance see console.anthropic.com → Usage / Billing.
+export async function llmSpendTotals() {
+  const real = { tool: "LLM" as const, success: true, mock: false };
+  const [all, today] = await Promise.all([
+    prisma.connectorLog.aggregate({ where: real, _sum: { creditCost: true }, _count: { _all: true } }),
+    prisma.connectorLog.aggregate({ where: { ...real, createdAt: { gte: startOfToday() } }, _sum: { creditCost: true }, _count: { _all: true } }),
+  ]);
+  return {
+    allTimeCost: all._sum.creditCost ?? 0,
+    allTimeCalls: all._count._all,
+    todayCost: today._sum.creditCost ?? 0,
+    todayCalls: today._count._all,
+  };
+}
