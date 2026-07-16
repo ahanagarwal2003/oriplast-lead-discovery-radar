@@ -11,7 +11,7 @@
 import { prisma } from "@/lib/prisma";
 import { getSettingInt, getSettingBool } from "@/lib/settings";
 import { isConfigured, isMocked } from "@/lib/env";
-import { checkDailyLimit } from "./creditControl";
+import { checkDailyLimit, AUX_LLM_ACTIONS } from "./creditControl";
 import { llmAnalyzeStructured } from "./llm";
 import {
   AGENT_QUEUE_ACTIONS,
@@ -235,7 +235,7 @@ export async function runTriage(queue: AgentQueue, limit = 25): Promise<TriageOu
   for (const item of items) {
     let rec = item.rec;
     let source: "RULES" | "LLM" = "RULES";
-    if (llmLive && (await checkDailyLimit("LLM")).allowed) {
+    if (llmLive && (await checkDailyLimit("LLM", { excludeActions: AUX_LLM_ACTIONS })).allowed) {
       const r = await llmAnalyzeStructured({
         systemPrompt: TRIAGE_SYSTEM,
         userContent: buildTriageContent(queue, item.facts, item.rec),

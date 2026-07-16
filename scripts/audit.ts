@@ -279,6 +279,36 @@ async function main() {
   }
   check("No accepted enrich recommendation bypassed human approval", unapprovedEnrich === 0, unapprovedEnrich ? `${unapprovedEnrich} unapproved` : undefined);
 
+  // 18. LLM quality-layer invariants (Phase 1-5 of the lead-quality upgrade)
+
+  // Firecrawl gate: a page is only extracted after prequalification. The LLM
+  // prefilter demotes seller/listicle results to prequalified=false → REJECTED,
+  // which blocks extractSource — so no extracted page may sit on a non-prequalified result.
+  const extractedPages = await prisma.sourcePage.findMany({
+    where: { status: "EXTRACTED" },
+    select: { rawResult: { select: { prequalified: true } } },
+  });
+  const ungatedExtractions = extractedPages.filter((p) => !p.rawResult.prequalified).length;
+  check("Firecrawl extractions only on prequalified results", ungatedExtractions === 0, ungatedExtractions ? `${ungatedExtractions} un-prequalified extractions` : undefined);
+
+  // factOrInference is populated and valid on every evidence signal.
+  const allSignals = await prisma.evidenceSignal.findMany({ select: { factOrInference: true } });
+  const badFactInference = allSignals.filter((s) => s.factOrInference !== "FACT" && s.factOrInference !== "INFERENCE").length;
+  check("Evidence signals have a valid factOrInference label", badFactInference === 0, badFactInference ? `${badFactInference} invalid` : undefined);
+
+  // Unconditional enrichment approval: any lead that actually spent Clay/Apollo
+  // enrichment must carry a human ENRICH_APPROVE decision — no off-switch.
+  const enrichedLeads = await prisma.discoveredLead.findMany({
+    where: { OR: [{ clayStatus: "ENRICHED" }, { apolloStatus: "ENRICHED" }] },
+    select: { id: true },
+  });
+  let enrichedWithoutApproval = 0;
+  for (const l of enrichedLeads) {
+    const approved = await prisma.approvalDecision.count({ where: { leadId: l.id, decision: "ENRICH_APPROVE" } });
+    if (approved === 0) enrichedWithoutApproval++;
+  }
+  check("Every enriched lead has a human ENRICH_APPROVE decision", enrichedWithoutApproval === 0, enrichedWithoutApproval ? `${enrichedWithoutApproval} enriched w/o approval` : undefined);
+
   console.log(failures === 0 ? "\nAUDIT CLEAN" : `\nAUDIT FAILED: ${failures} check(s)`);
   if (failures > 0) process.exitCode = 1;
 }

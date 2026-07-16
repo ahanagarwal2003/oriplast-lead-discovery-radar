@@ -44,7 +44,15 @@ export default async function EvidenceReviewPage({
         {signals.map((s) => (
           <tr key={s.id} className="align-top hover:bg-slate-50">
             <Td className="max-w-64 text-xs">
-              <div className="font-medium">{s.title}</div>
+              <div className="font-medium">
+                {s.title}
+                <span
+                  className={`ml-1.5 rounded px-1 py-0.5 text-[10px] font-semibold ${s.factOrInference === "FACT" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}
+                  title={s.factOrInference === "FACT" ? "Explicitly stated in the source" : "Deduced from context"}
+                >
+                  {s.factOrInference === "FACT" ? "FACT" : "INFERENCE"}
+                </span>
+              </div>
               {s.sourceDate && <div className="text-slate-400">{s.sourceDate}</div>}
               {s.sourceUrl && (
                 <a href={s.sourceUrl} target="_blank" rel="noreferrer" className="block truncate text-[11px] text-slate-400 hover:underline">{s.sourceDomain ?? s.sourceUrl}</a>

@@ -8,6 +8,16 @@ import { logConnectorCall, notConfigured, type ConnectorResult } from "./connect
 import { mockLlmAnalysis } from "./mocks";
 
 const DEFAULT_MODEL = "claude-haiku-4-5";
+
+// Pull the outermost {...} JSON object out of a model response that may include a
+// ```json fence or surrounding prose (non-strict mode has no grammar guarantee).
+function extractJsonObject(text: string): string {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = fenced ? fenced[1] : text;
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  return start >= 0 && end > start ? body.slice(start, end + 1) : body.trim();
+}
 // USD per million tokens for the default model — used for ConnectorLog creditCost.
 const INPUT_COST_PER_MTOK = 1.0;
 const OUTPUT_COST_PER_MTOK = 5.0;
@@ -19,9 +29,19 @@ export async function llmAnalyzeStructured(params: {
   action: string;
   requestSummary?: string;
   maxTokens?: number;
+  // Optional mock factory so callers that don't produce a LeadAnalysis (e.g. the
+  // prequalification prefilter) can supply their own mock shape. Defaults to the
+  // full lead-analysis mock for backward compatibility.
+  mock?: () => unknown;
+  // strict=true (default) uses grammar-constrained structured output. strict=false
+  // is for schemas too large to compile into a grammar ("compiled grammar is too
+  // large"): the schema is NOT sent to the API — the caller documents the shape in
+  // the prompt — and the JSON text response is parsed (markdown fences stripped)
+  // and validated by the caller. Used only for the big lead-analysis call.
+  strict?: boolean;
 }): Promise<ConnectorResult<unknown>> {
   if (isMocked("LLM")) {
-    const data = mockLlmAnalysis(params.userContent);
+    const data = params.mock ? params.mock() : mockLlmAnalysis(params.userContent);
     await logConnectorCall({
       tool: "LLM",
       action: params.action,
@@ -37,13 +57,16 @@ export async function llmAnalyzeStructured(params: {
   if (!apiKey) return notConfigured("LLM");
 
   const started = Date.now();
+  const strict = params.strict !== false;
   try {
     const client = new Anthropic({ apiKey });
     const res = await client.messages.create({
       model: process.env.LLM_MODEL || DEFAULT_MODEL,
       max_tokens: params.maxTokens ?? 4096,
       system: params.systemPrompt,
-      output_config: { format: { type: "json_schema", schema: params.schema } },
+      // Grammar-constrained output for schemas that compile; omitted in non-strict
+      // mode where the caller documents the shape in the prompt instead.
+      ...(strict ? { output_config: { format: { type: "json_schema" as const, schema: params.schema } } } : {}),
       messages: [{ role: "user", content: params.userContent }],
     });
     const durationMs = Date.now() - started;
@@ -62,7 +85,10 @@ export async function llmAnalyzeStructured(params: {
       return { ok: false, error };
     }
 
-    const text = res.content.find((b) => b.type === "text")?.text ?? "";
+    const rawText = res.content.find((b) => b.type === "text")?.text ?? "";
+    // Non-strict responses may wrap JSON in a ```json fence or add stray prose;
+    // extract the outermost JSON object before parsing.
+    const text = strict ? rawText : extractJsonObject(rawText);
     let data: unknown;
     try {
       data = JSON.parse(text);

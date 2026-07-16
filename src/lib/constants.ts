@@ -653,13 +653,35 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   minScoreForClay: "75",
   minScoreForApollo: "85",
   maxQueryVariantsPerRun: "4",
-  manualApprovalRequired: "true",
+  // LLM prequalification prefilter (Phase 1): a cheap Claude call on the Tavily
+  // title+snippet of every keyword-prequalified result decides buyer-vs-seller /
+  // demand-vs-mention before any Firecrawl credit is spent. It has its OWN daily
+  // cap (separate from maxLlmCallsPerDay, which governs the deep analyze call) so
+  // discovery-time prequal spend can never starve lead analysis. Set the cap to 0
+  // to disable, or flip llmPrequalEnabled off to fall back to keyword-only prequal.
+  llmPrequalEnabled: "true",
+  maxPrequalLlmCallsPerDay: "60",
+  // LLM query generation (Phase 2): an explicit, per-campaign call that authors
+  // demand/why-now search queries per variant class, replacing static keyword-soup
+  // templates. Own daily cap (separate from analyze) so it can't starve analysis;
+  // falls back to engine templates when disabled/unconfigured/over budget.
+  llmQueryGenEnabled: "true",
+  maxQueryGenLlmCallsPerDay: "30",
+  // Lead-review passes (Phase 3): at lead conversion, LLM follow-ups verify
+  // evidence independence (triangulation), enforce the export buyer/2-of-9 test,
+  // and run a final reject/demote audit. Shared daily cap, excluded from the
+  // analyze cap. Disable to fall back to rules-only banding + Hot-gates.
+  llmLeadReviewEnabled: "true",
+  maxLeadReviewLlmCallsPerDay: "120",
+  // NB: human approval before Clay/Apollo enrichment is UNCONDITIONAL and has no
+  // setting — a lead can never spend enrichment credit without an explicit
+  // ENRICH_APPROVE decision (enforced in creditControl.checkEnrichmentPreconditions).
   defaultDomesticGeographies: PRIORITY_STATES.slice(0, 5).join(", "),
   defaultExportGeographies: PRIORITY_EXPORT_COUNTRIES.slice(0, 5).join(", "),
   defaultMinScoreThreshold: "50",
   // Agentic triage (copilot): kill-switch for the LLM that proposes queue
-  // decisions. Off by default — every agent capability is opt-in, matching
-  // manualApprovalRequired. When off, "Run agent triage" returns disabled.
+  // decisions. Off by default — every agent capability is opt-in. The agent only
+  // ever recommends; a human confirms through the normal approval path.
   agentTriageEnabled: "false",
 };
 

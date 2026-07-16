@@ -3,7 +3,7 @@
 // never run unless these checks pass — this is the spec's core credit rule.
 
 import { prisma } from "@/lib/prisma";
-import { getSettingInt, getSettingBool } from "@/lib/settings";
+import { getSettingInt } from "@/lib/settings";
 import type { ConnectorTool } from "@/lib/constants";
 
 function startOfToday(): Date {
@@ -12,11 +12,31 @@ function startOfToday(): Date {
   return d;
 }
 
-export async function usedToday(tool: ConnectorTool): Promise<number> {
+export async function usedToday(tool: ConnectorTool, excludeActions?: string[]): Promise<number> {
   // Mock calls cost nothing and never count against daily credit budgets.
   return prisma.connectorLog.count({
-    where: { tool, success: true, mock: false, createdAt: { gte: startOfToday() } },
+    where: {
+      tool,
+      success: true,
+      mock: false,
+      createdAt: { gte: startOfToday() },
+      ...(excludeActions?.length ? { action: { notIn: excludeActions } } : {}),
+    },
   });
+}
+
+// Count today's non-mock calls for a tool across one or more actions. Used to
+// give auxiliary LLM calls (prequal, query-gen, lead review) their own daily
+// budgets, independent of the deep analyze call (all log under tool "LLM" but
+// with different actions).
+export async function usedTodayByActions(tool: ConnectorTool, actions: string[]): Promise<number> {
+  return prisma.connectorLog.count({
+    where: { tool, action: { in: actions }, success: true, mock: false, createdAt: { gte: startOfToday() } },
+  });
+}
+
+export function usedTodayByAction(tool: ConnectorTool, action: string): Promise<number> {
+  return usedTodayByActions(tool, [action]);
 }
 
 const DAILY_LIMIT_KEYS: Partial<Record<ConnectorTool, string>> = {
@@ -34,17 +54,55 @@ export async function dailyLimit(tool: ConnectorTool): Promise<number | null> {
 
 export type GateResult = { allowed: true } | { allowed: false; reason: string };
 
-export async function checkDailyLimit(tool: ConnectorTool): Promise<GateResult> {
+export async function checkDailyLimit(tool: ConnectorTool, opts?: { excludeActions?: string[] }): Promise<GateResult> {
   const limit = await dailyLimit(tool);
   if (limit === null) return { allowed: true };
   if (limit <= 0) {
     return { allowed: false, reason: `${tool} daily limit is 0 (manual-only). Raise it in Settings to enable.` };
   }
-  const used = await usedToday(tool);
+  const used = await usedToday(tool, opts?.excludeActions);
   if (used >= limit) {
     return { allowed: false, reason: `${tool} daily limit reached (${used}/${limit}). Try again tomorrow or raise the limit in Settings.` };
   }
   return { allowed: true };
+}
+
+// Auxiliary discovery-time LLM calls (prequalification prefilter, query
+// generation) each get their OWN daily budget so they can never consume the
+// deep-analyze allowance, and are excluded from the analyze/triage LLM cap via
+// AUX_LLM_ACTIONS. Each is counted by its distinct ConnectorLog action.
+export const PREQUAL_ACTION = "prequalify_result";
+export const QUERY_GEN_ACTION = "generate_query_variants";
+// Lead-review passes (Phase 3): triangulation, export-distributor, final audit.
+// They share one daily budget and one enable flag.
+export const TRIANGULATION_ACTION = "review_triangulation";
+export const EXPORT_REVIEW_ACTION = "review_export_distributor";
+export const FINAL_AUDIT_ACTION = "review_final_audit";
+export const LEAD_REVIEW_ACTIONS = [TRIANGULATION_ACTION, EXPORT_REVIEW_ACTION, FINAL_AUDIT_ACTION];
+export const AUX_LLM_ACTIONS = [PREQUAL_ACTION, QUERY_GEN_ACTION, ...LEAD_REVIEW_ACTIONS];
+
+async function checkAuxLlmLimit(actions: string[], settingKey: string, label: string): Promise<GateResult> {
+  const limit = await getSettingInt(settingKey);
+  if (limit <= 0) {
+    return { allowed: false, reason: `${label} daily limit is 0 (disabled). Raise ${settingKey} in Settings to enable.` };
+  }
+  const used = await usedTodayByActions("LLM", actions);
+  if (used >= limit) {
+    return { allowed: false, reason: `${label} daily limit reached (${used}/${limit}).` };
+  }
+  return { allowed: true };
+}
+
+export function checkPrequalLimit(): Promise<GateResult> {
+  return checkAuxLlmLimit([PREQUAL_ACTION], "maxPrequalLlmCallsPerDay", "LLM prequalification");
+}
+
+export function checkQueryGenLimit(): Promise<GateResult> {
+  return checkAuxLlmLimit([QUERY_GEN_ACTION], "maxQueryGenLlmCallsPerDay", "LLM query generation");
+}
+
+export function checkLeadReviewLimit(): Promise<GateResult> {
+  return checkAuxLlmLimit(LEAD_REVIEW_ACTIONS, "maxLeadReviewLlmCallsPerDay", "LLM lead review");
 }
 
 export async function checkScoreGate(tool: ConnectorTool, score: number): Promise<GateResult> {
@@ -56,10 +114,6 @@ export async function checkScoreGate(tool: ConnectorTool, score: number): Promis
     return { allowed: false, reason: `Score ${score} is below the ${tool} minimum of ${min}.` };
   }
   return { allowed: true };
-}
-
-export async function manualApprovalRequired(): Promise<boolean> {
-  return getSettingBool("manualApprovalRequired");
 }
 
 // Spec preconditions before ANY Clay/Apollo credit is spent, on top of the
@@ -82,9 +136,9 @@ export async function checkEnrichmentPreconditions(leadId: string, tool: "CLAY" 
   if (lead.duplicateConfidence === "HIGH") failures.push("Unresolved high-confidence duplicate.");
   if (lead.status === "REJECTED") failures.push("Lead is rejected.");
   if (!lead.company?.name) failures.push(`No company name — ${tool} needs one.`);
-  if (await manualApprovalRequired()) {
-    if (lead.approvals.length === 0) failures.push("Human enrichment approval (ENRICH_APPROVE) not recorded.");
-  }
+  // Human approval is UNCONDITIONAL: no Clay/Apollo credit is ever spent without
+  // an explicit ENRICH_APPROVE decision. There is deliberately no off-switch.
+  if (lead.approvals.length === 0) failures.push("Human enrichment approval (ENRICH_APPROVE) not recorded.");
 
   if (failures.length) {
     return { allowed: false, reason: `Enrichment preconditions failed: ${failures.join(" ")}`, failures };

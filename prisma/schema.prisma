@@ -292,6 +292,7 @@ model EvidenceSignal {
   companyRelevance       String         @default("NONE")
   confidence             Float          @default(0.5)
   independentSignalGroup String? // signals sharing a group are NOT independent
+  factOrInference        String         @default("INFERENCE") // FACT (stated in source) | INFERENCE (deduced)
   extractedBy            String         @default("RULES") // RULES | LLM | MANUAL
   status                 String         @default("ACTIVE") // ACTIVE | DISMISSED | VERIFIED
   createdAt              DateTime       @default(now())

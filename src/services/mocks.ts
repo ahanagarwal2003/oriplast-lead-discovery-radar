@@ -227,6 +227,105 @@ export function mockClayContacts(companyName: string) {
   };
 }
 
+// Mock LLM prequalification verdicts in the raw PREQUAL_SCHEMA shape (validated
+// by validatePrequal like a real response). Conservative by design: rejects only
+// clear competitor/manufacturer pages, directory listicles and government-only
+// tenders — every genuine buyer/distributor/project fixture is kept so the
+// mock pipeline still flows end-to-end.
+export function mockPrequalify(userContent: string): Record<string, unknown> {
+  const idx = userContent.indexOf("## Search result");
+  const lower = (idx >= 0 ? userContent.slice(idx) : userContent).toLowerCase();
+
+  const SELLER = ["we manufacture", "our manufacturing facility", "manufacturer & exporter", "manufacturer and exporter", "leading manufacturer", "pipe manufacturer", "pipes manufacturer", "fittings manufacturer"];
+  const DIRECTORY = ["top 10", "top 20", "manufacturer & supplier", "manufacturers & suppliers", "b2b marketplace"];
+  const GOV = ["government tender", "e-tender", "etender", "ministry of"];
+
+  if (SELLER.some((s) => lower.includes(s))) {
+    return { relevant: false, role: "SELLER", entityType: "COMPANY", companyName: null, likelyProducts: [], signalTypes: [], preScore: 5, sourceTier: 4, firecrawlRecommended: false, reason: "Page describes its own pipe manufacturing — a competitor, not a buyer (mock).", rejectionReason: "Competitor / manufacturer page (mock)." };
+  }
+  if (DIRECTORY.some((s) => lower.includes(s))) {
+    return { relevant: false, role: "DIRECTORY", entityType: "OTHER", companyName: null, likelyProducts: [], signalTypes: [], preScore: 5, sourceTier: 4, firecrawlRecommended: false, reason: "Directory listicle / marketplace, not a specific buyer (mock).", rejectionReason: "Directory / listicle page (mock)." };
+  }
+  if (GOV.some((s) => lower.includes(s))) {
+    return { relevant: false, role: "GOVERNMENT", entityType: "GOVERNMENT_BODY", companyName: null, likelyProducts: [], signalTypes: [], preScore: 8, sourceTier: 1, firecrawlRecommended: false, reason: "Government-only tender with no private route named (mock).", rejectionReason: "Government-only tender (mock)." };
+  }
+
+  const isDistributor = ["distributor", "importer", "wholesaler", "dealer", "stockist"].some((s) => lower.includes(s));
+  return {
+    relevant: true,
+    role: "BUYER",
+    entityType: isDistributor ? "DISTRIBUTOR" : "PROJECT",
+    companyName: null,
+    likelyProducts: ["PVC/uPVC pipes", "CPVC pipes and fittings"],
+    signalTypes: [],
+    preScore: 60,
+    sourceTier: 2,
+    firecrawlRecommended: true,
+    reason: "Plausible buyer with a demand signal — worth a page extraction (mock).",
+    rejectionReason: null,
+  };
+}
+
+// Mock LLM query-variant generation in the raw QUERY_GEN_SCHEMA shape (validated
+// by validateQueryGen). Produces one demand-flavoured query per (class × geo) so
+// the LLM query-gen path is exercisable at zero credit. {year} is kept literal
+// and substituted at run time, matching the template path.
+export function mockQueryVariants(input: { variantClasses: string[]; geographies: string[] }): Record<string, unknown> {
+  const variants: { variantClass: string; geography: string; query: string }[] = [];
+  for (const geography of input.geographies) {
+    for (const variantClass of input.variantClasses) {
+      const phrase = variantClass.toLowerCase().replace(/_/g, " ");
+      variants.push({ variantClass, geography, query: `${geography} ${phrase} buyer demand signal {year} (mock)` });
+    }
+  }
+  return { variants };
+}
+
+// Mock lead-review passes (Phase 3). Conservative: triangulation is a no-op
+// (keeps every signal and its existing independence group, so the Hot township
+// fixture stays Hot-eligible); export review PASSes genuine distributor fixtures;
+// final audit PASSes leads with a known window + confirmed product fit and
+// DEMOTEs weak/UNKNOWN ones — exercising both branches without breaking fixtures.
+export function mockTriangulation(signalCount: number): Record<string, unknown> {
+  return {
+    identityConsistent: true,
+    rationale: "Signals refer to one consistent entity (mock).",
+    signals: Array.from({ length: signalCount }, (_, i) => ({ index: i, keep: true, independentGroupKey: null })),
+  };
+}
+
+export function mockExportReview(companyName: string): Record<string, unknown> {
+  if (/manufactur|exporter of|pipe industries/i.test(companyName)) {
+    return {
+      isBuyer: false,
+      distinctEvidenceCount: 0,
+      evidenceTypes: [],
+      verdict: "REJECT",
+      reason: "Company name indicates a manufacturer/competitor, not a buyer (mock).",
+    };
+  }
+  return {
+    isBuyer: true,
+    distinctEvidenceCount: 3,
+    evidenceTypes: ["relevant products sold", "importer/distributor language", "direct import evidence"],
+    verdict: "PASS",
+    reason: "Established distributor with import evidence and product range (mock).",
+  };
+}
+
+export function mockFinalAudit(analysis: {
+  procurementWindow: { window: string };
+  productOpportunities: { confidence: string }[];
+  evidenceSignals: unknown[];
+}): Record<string, unknown> {
+  const windowKnown = analysis.procurementWindow.window !== "UNKNOWN";
+  const productConfirmed = analysis.productOpportunities.some((o) => o.confidence === "HIGH" || o.confidence === "MEDIUM");
+  if (windowKnown && productConfirmed && analysis.evidenceSignals.length > 0) {
+    return { decision: "PASS", reason: "Current demand with confirmed product fit (mock)." };
+  }
+  return { decision: "DEMOTE", reason: "Timing or product fit not clearly established (mock)." };
+}
+
 // Mock LLM analyses in the raw LEAD_ANALYSIS_SCHEMA shape (validated by
 // validateAnalysis like a real response). Keyword-sniffed from the input text
 // so the existing Tavily/Firecrawl fixtures flow into sensible full analyses.
@@ -243,7 +342,7 @@ export function mockLlmAnalysis(userContent: string): Record<string, unknown> {
       engineClassification: { primary: "DOMESTIC_PROJECT", secondary: ["TANKS"], confidence: 0.9, rationale: "Live private township project with plumbing/drainage packages upcoming" },
       companyProfile: { name: "Ambuja Neotia Group", likelyDomain: "ambujaneotia.example", buyerType: "Builder / developer", geographyGuess: "West Bengal" },
       evidenceSignals: [
-        { signalType: "PROJECT_ANNOUNCEMENT", title: "Phase 1 of 450-acre Siliguri township announced", description: "2,400 residential units, 150-key hotel, school campus and retail; construction begins Q3 2026", sourceDateText: "3 days ago", whatItProves: "Large private project with major plumbing/drainage demand is real and current", productRelevance: "HIGH", stageRelevance: "HIGH", timingRelevance: "HIGH", companyRelevance: "HIGH", confidence: 0.9, independentGroupKey: "township-announcement" },
+        { signalType: "PROJECT_ANNOUNCEMENT", title: "Phase 1 of 450-acre Siliguri township announced", description: "2,400 residential units, 150-key hotel, school campus and retail; construction begins Q3 2026", sourceDateText: "3 days ago", whatItProves: "Large private project with major plumbing/drainage demand is real and current", productRelevance: "HIGH", stageRelevance: "HIGH", timingRelevance: "HIGH", companyRelevance: "HIGH", confidence: 0.9, independentGroupKey: "township-announcement", factOrInference: "FACT" },
         { signalType: "CONSULTANT_APPOINTMENT", title: "Meinhardt India appointed MEP consultant", description: "MEP consultant named for the township", sourceDateText: "3 days ago", whatItProves: "Design is underway and the specification route is open", productRelevance: "MEDIUM", stageRelevance: "HIGH", timingRelevance: "HIGH", companyRelevance: "MEDIUM", confidence: 0.85, independentGroupKey: "mep-consultant-appointment" },
         { signalType: "MEP_AWARD", title: "Plumbing/drainage packages to be tendered within 60 days", description: "Plumbing, drainage and water-management packages will be tendered to private contractors in the next 60 days", sourceDateText: "3 days ago", whatItProves: "A concrete near-term procurement window for pipes and drainage exists", productRelevance: "HIGH", stageRelevance: "HIGH", timingRelevance: "HIGH", companyRelevance: "MEDIUM", confidence: 0.85, independentGroupKey: "mep-tender-timeline" },
       ],
@@ -279,7 +378,7 @@ export function mockLlmAnalysis(userContent: string): Record<string, unknown> {
         ? { name: "Dhaka Polymer Trading", likelyDomain: "dhakapolymer.example", buyerType: "Distributor", geographyGuess: "Bangladesh" }
         : { name: "Al Madina Building Materials Trading LLC", likelyDomain: "almadinabm.example", buyerType: "Building material distributor", geographyGuess: "UAE" },
       evidenceSignals: [
-        { signalType: "DISTRIBUTOR_PRODUCT_LISTING", title: "Distributes uPVC, CPVC and HDPE pipes and fittings", description: "Product range spans pressure pipes, hot/cold systems, tanks and sanitaryware", sourceDateText: null, whatItProves: "Company already sells the exact categories Ori-Plast manufactures", productRelevance: "HIGH", stageRelevance: "NONE", timingRelevance: "MEDIUM", companyRelevance: "HIGH", confidence: 0.85, independentGroupKey: "product-listing" },
+        { signalType: "DISTRIBUTOR_PRODUCT_LISTING", title: "Distributes uPVC, CPVC and HDPE pipes and fittings", description: "Product range spans pressure pipes, hot/cold systems, tanks and sanitaryware", sourceDateText: null, whatItProves: "Company already sells the exact categories Ori-Plast manufactures", productRelevance: "HIGH", stageRelevance: "NONE", timingRelevance: "MEDIUM", companyRelevance: "HIGH", confidence: 0.85, independentGroupKey: "product-listing", factOrInference: "FACT" },
         { signalType: "IMPORT_EVIDENCE", title: "Imports from India and is seeking new manufacturer partnerships", description: "States it imports from India/China and is actively looking for new manufacturer partnerships in 2026", sourceDateText: "2026", whatItProves: "Direct importing relationship with India exists and new suppliers are wanted now", productRelevance: "HIGH", stageRelevance: "NONE", timingRelevance: "HIGH", companyRelevance: "HIGH", confidence: 0.85, independentGroupKey: "import-partnership" },
       ],
       projectStage: { stage: "UNKNOWN", confidence: 0, rationale: "Distributor lead — project stages do not apply" },

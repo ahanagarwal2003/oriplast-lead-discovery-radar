@@ -71,7 +71,28 @@ async function main() {
   await prisma.exportBatch.deleteMany({ where: { id: { in: emptyBatches.map((b) => b.id) } } });
   const mockLogs = await prisma.connectorLog.deleteMany({ where: { mock: true } });
 
-  console.log(`Removed ${emptyRuns.length} empty run(s), ${emptyBatches.length} empty export batch(es), ${mockLogs.count} mock connector log(s).`);
+  // 7. Agent recommendations orphaned by the deletions above. A recommendation
+  // targets a row in its queue's source table (rawResult / duplicate / lead /
+  // contact); once that row is gone the rec is dangling and would fail the
+  // audit's "target a live row" check. Drop any rec whose target no longer exists.
+  const [liveRaws, liveDups, liveLeads, liveContacts] = await Promise.all([
+    prisma.rawSearchResult.findMany({ select: { id: true } }),
+    prisma.duplicateCandidate.findMany({ select: { id: true } }),
+    prisma.discoveredLead.findMany({ select: { id: true } }),
+    prisma.contact.findMany({ select: { id: true } }),
+  ]);
+  const liveByQueue: Record<string, Set<string>> = {
+    SOURCE_REVIEW: new Set(liveRaws.map((r) => r.id)),
+    DUPLICATE: new Set(liveDups.map((r) => r.id)),
+    ENRICHMENT: new Set(liveLeads.map((r) => r.id)),
+    LEAD_DECISION: new Set(liveLeads.map((r) => r.id)),
+    CONTACT: new Set(liveContacts.map((r) => r.id)),
+  };
+  const recs = await prisma.agentRecommendation.findMany({ select: { id: true, queue: true, targetId: true } });
+  const orphanRecIds = recs.filter((r) => !liveByQueue[r.queue]?.has(r.targetId)).map((r) => r.id);
+  await prisma.agentRecommendation.deleteMany({ where: { id: { in: orphanRecIds } } });
+
+  console.log(`Removed ${emptyRuns.length} empty run(s), ${emptyBatches.length} empty export batch(es), ${mockLogs.count} mock connector log(s), ${orphanRecIds.length} orphaned agent rec(s).`);
 
   const remaining = {
     leads: await prisma.discoveredLead.count(),

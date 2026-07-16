@@ -207,6 +207,13 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                   </div>
                 ))}
               </div>
+              {subcomponents.evidenceQuality && (
+                <div className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
+                  <b>Evidence quality {subcomponents.evidenceQuality.points}/{subcomponents.evidenceQuality.max}</b>{" "}
+                  <span className="text-amber-700">(advisory — not added to the score)</span>
+                  <div className="mt-0.5 text-amber-700">{subcomponents.evidenceQuality.reason}</div>
+                </div>
+              )}
               {latestScore.engineModifier !== 0 && (
                 <div className="mt-2 rounded-lg bg-indigo-50 p-2 text-xs text-indigo-900">
                   <b>Engine modifier {latestScore.engineModifier > 0 ? "+" : ""}{latestScore.engineModifier}:</b> {latestScore.engineModifierRationale}

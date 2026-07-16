@@ -108,6 +108,32 @@ describe("scoreLeadV2", () => {
       expect(base.total).toBe(Math.min(100, baseTotal + base.engineModifier));
     }
   });
+
+  it("computes the advisory evidence-quality readout (10/10 for 2 independent Tier-1 signals)", () => {
+    const s = scoreLeadV2(inputs({ signals: [strongSignal("PROJECT_ANNOUNCEMENT", "g1"), strongSignal("MEP_AWARD", "g2")] }));
+    expect(s.evidenceQuality.max).toBe(10);
+    expect(s.evidenceQuality.points).toBe(10); // 4 independent + 3 tier-1/2 + 3 consistency
+  });
+
+  it("counts fact vs inference signals in the evidence-quality readout", () => {
+    const s = scoreLeadV2(
+      inputs({
+        signals: [
+          { ...strongSignal("PROJECT_ANNOUNCEMENT", "g1"), factOrInference: "FACT" },
+          { ...strongSignal("MEP_AWARD", "g2"), factOrInference: "INFERENCE" },
+        ],
+      })
+    );
+    expect(s.evidenceQuality.factCount).toBe(1);
+    expect(s.evidenceQuality.inferenceCount).toBe(1);
+  });
+
+  it("keeps evidence quality advisory — it is NOT added to the total", () => {
+    const s = scoreLeadV2(inputs({ signals: [strongSignal("PROJECT_ANNOUNCEMENT", "g1"), strongSignal("MEP_AWARD", "g2")] }));
+    const base = s.needLikelihood + s.procurementTiming + s.commercialAttractiveness + s.actionability + s.engineModifier;
+    expect(s.total).toBe(Math.max(0, Math.min(100, base)));
+    expect(s.evidenceQuality.points).toBeGreaterThan(0); // has value, but excluded from total
+  });
 });
 
 describe("countIndependentGroups", () => {

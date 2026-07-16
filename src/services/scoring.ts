@@ -36,8 +36,33 @@ export interface ScoreBreakdownV2 {
   engineModifier: number; // clamped ±8
   engineModifierRationale: string[];
   subcomponents: Record<string, ScoreSubcomponent>;
+  // Advisory /10 readout (spec Part 18-E). NOT added to `total` — evidence
+  // quality is already enforced by the tier-factor multipliers, the actionability
+  // reliable-source sub-score and the Hot gates. Surfaced for transparency.
+  evidenceQuality: ScoreSubcomponent & { factCount: number; inferenceCount: number };
   confidence: number;
   rationale: string[];
+}
+
+// Advisory evidence-quality readout: 2 independent signals (4) + a Tier-1/2
+// source (3) + consistent, reasonably-confident evidence (3). Computed from the
+// same signal rows as scoring; never added to the total.
+function evidenceQualityReadout(signals: SignalInput[]): ScoreBreakdownV2["evidenceQuality"] {
+  const groups = countIndependentGroups(signals);
+  const tier12 = countTier12Signals(signals);
+  const meanConf = signals.length ? signals.reduce((s, x) => s + x.confidence, 0) / signals.length : 0;
+  const indepPts = groups >= 2 ? 4 : groups === 1 ? 2 : 0;
+  const tierPts = tier12 >= 1 ? 3 : 0;
+  const consistencyPts = signals.length >= 2 && meanConf >= 0.6 ? 3 : signals.length >= 1 ? 1 : 0;
+  const factCount = signals.filter((s) => s.factOrInference === "FACT").length;
+  const inferenceCount = signals.length - factCount;
+  return {
+    points: indepPts + tierPts + consistencyPts,
+    max: 10,
+    reason: `${groups} independent group(s), ${tier12} Tier-1/2 source(s), mean confidence ${meanConf.toFixed(2)}; ${factCount} fact / ${inferenceCount} inference signal(s)`,
+    factCount,
+    inferenceCount,
+  };
 }
 
 const CONSTRUCTION_STAGES = ["MOBILISATION", "FOUNDATION", "CIVIL_CONSTRUCTION", "SUPERSTRUCTURE", "OPERATIONAL_EXPANSION", "FINISHING", "TESTING_COMMISSIONING"];
@@ -220,6 +245,7 @@ export function scoreLeadV2(inputs: EngineScoreInputs): ScoreBreakdownV2 {
     engineModifier,
     engineModifierRationale: rawModifier.reasons,
     subcomponents: subs,
+    evidenceQuality: evidenceQualityReadout(signals),
     confidence,
     rationale,
   };

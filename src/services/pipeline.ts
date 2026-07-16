@@ -14,9 +14,10 @@ import { clayEnrich } from "./clay";
 import { apolloFindPeople } from "./apollo";
 import { nimbleEnrich } from "./nimble";
 import { scoreLeadV2, bandForScore, enrichmentPriorityFor, countIndependentGroups, type EngineScoreInputs } from "./scoring";
-import { analyzeWithRules, analyzeLeadSource, applyAnalysis, type LeadAnalysis, type AnalysisInput } from "./llmInference";
+import { analyzeWithRules, analyzeLeadSource, applyAnalysis, prequalifyResultLLM, reviewLeadAnalysis, type LeadAnalysis, type AnalysisInput } from "./llmInference";
 import { verifyLead, prequalifyResult } from "./verification";
 import { findDuplicates, highestRisk, normalizeDomain } from "./deduplication";
+import { findAccountDuplicate } from "./directoryImport";
 import { generateMessage } from "./messageGeneration";
 import { pickVariantsForRun, substituteRunTimePlaceholders } from "./queryVariants";
 
@@ -62,6 +63,7 @@ function scoreInputsFromAnalysis(
       confidence: s.confidence,
       independentSignalGroup: s.independentGroupKey ?? domain,
       status: "ACTIVE",
+      factOrInference: s.factOrInference,
     })),
     chain: analysis.decisionChain.map((m) => ({
       role: m.role,
@@ -144,6 +146,39 @@ export async function runCampaign(campaignId: string) {
     for (const r of search.data) {
       const prequal = prequalifyResult({ title: r.title, snippet: r.content, url: r.url, engineType: campaign.engineType });
 
+      // Free keyword prequal decides the disposition; for the results it lets
+      // through, a cheap LLM prefilter (title+snippet only, no Firecrawl) is the
+      // semantic second gate that catches sellers/competitors/listicles keyword
+      // rules miss. It can only demote a PREQUALIFIED result to REJECTED — never
+      // rescue a keyword-rejected one — protecting Firecrawl credits.
+      let prequalified = prequal.disposition === "PREQUALIFIED";
+      let sourceTier: number = sourceTierForUrl(r.url).tier;
+      const prequalReasons = [...prequal.reasons];
+      let relevanceReason: string | null = null;
+      if (prequalified) {
+        const llmPrequal = await prequalifyResultLLM({
+          engineType: campaign.engineType,
+          leadType: campaign.leadType,
+          geography: campaign.geography,
+          title: r.title,
+          snippet: r.content,
+          url: r.url,
+        });
+        if (llmPrequal.verdict) {
+          const v = llmPrequal.verdict;
+          sourceTier = v.sourceTier;
+          const rejected = !v.relevant || v.role === "SELLER" || v.role === "DIRECTORY" || v.role === "GOVERNMENT" || !v.firecrawlRecommended;
+          if (rejected) {
+            prequalified = false;
+            relevanceReason = v.rejectionReason ?? v.reason;
+            prequalReasons.push(`LLM prefilter rejected (${v.role}): ${v.rejectionReason ?? v.reason}`);
+          } else {
+            relevanceReason = v.reason;
+            prequalReasons.push(`LLM prefilter kept (${v.role}/${v.entityType}): ${v.reason}`);
+          }
+        }
+      }
+
       // Coarse pre-score from a rules analysis of the snippet — gates Firecrawl only.
       const rulesAnalysis = analyzeWithRules({
         engineType: campaign.engineType,
@@ -177,9 +212,11 @@ export async function runCampaign(campaignId: string) {
             ? "HISTORICAL_EVIDENCE"
             : prequal.disposition === "RESEARCH_RESULT"
               ? "RESEARCH_RESULT"
-              : preScoreBreakdown.total >= minScore
-                ? "NEW"
-                : "SKIPPED_LOW_SCORE";
+              : !prequalified
+                ? "REJECTED" // LLM prefilter demoted a keyword-prequalified result
+                : preScoreBreakdown.total >= minScore
+                  ? "NEW"
+                  : "SKIPPED_LOW_SCORE";
 
       await prisma.rawSearchResult.create({
         data: {
@@ -192,12 +229,12 @@ export async function runCampaign(campaignId: string) {
           snippet: r.content.slice(0, 1000),
           rawJson: JSON.stringify(r.raw),
           engineType: campaign.engineType,
-          prequalified: prequal.disposition === "PREQUALIFIED",
-          prequalReasons: JSON.stringify(prequal.reasons),
-          sourceTier: sourceTierForUrl(r.url).tier,
+          prequalified,
+          prequalReasons: JSON.stringify(prequalReasons),
+          sourceTier,
           preScore: preScoreBreakdown.total,
           preScoreBreakdown: JSON.stringify(preScoreBreakdown.rationale),
-          relevanceReason: prequal.reasons[0] ?? preScoreBreakdown.rationale[0],
+          relevanceReason: relevanceReason ?? prequal.reasons[0] ?? preScoreBreakdown.rationale[0],
           productMatch: JSON.stringify(rulesAnalysis.productOpportunities.map((o) => o.productCategory)),
           duplicateRisk,
           processingStatus,
@@ -355,7 +392,19 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
   });
   const duplicateRisk = highestRisk(dupMatches);
 
-  const scoreInputs = scoreInputsFromAnalysis(analysis, {
+  // Evidence-quality review: verify triangulation/independence, enforce the
+  // export buyer/2-of-9 test, and run a final reject/demote audit. Its evidence
+  // corrections feed scoring + persistence; its verdicts gate band/status below.
+  const review = await reviewLeadAnalysis(analysis, {
+    engineType,
+    leadType: campaign.leadType,
+    companyName,
+    geography: geoGuess,
+    sourceUrl: raw.url,
+  });
+  const reviewedAnalysis = review.analysis;
+
+  const scoreInputs = scoreInputsFromAnalysis(reviewedAnalysis, {
     engineType,
     leadType: campaign.leadType,
     geography: geoGuess,
@@ -367,14 +416,22 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
   const score = scoreLeadV2(scoreInputs);
   const banding = bandForScore(score.total, scoreInputs);
 
+  // Apply the review verdicts on top of the rules banding: DEMOTE caps the band
+  // below Hot; REJECT forces the lead to REJECTED (like a verification reject).
+  const reviewDemotions = [...banding.demotions, ...review.reasons];
+  let band = banding.band;
+  if (review.demote && (band === "IMMEDIATE_HOT" || band === "HOT")) {
+    band = "QUALIFIED_NURTURE";
+  }
+
   const enrich = enrichmentPriorityFor({
     score: score.total,
     independentSignalGroups: countIndependentGroups(scoreInputs.signals),
     productFitConfirmed: productFitConfidence !== "LOW",
-    windowKnown: analysis.procurementWindow.window !== "UNKNOWN",
+    windowKnown: reviewedAnalysis.procurementWindow.window !== "UNKNOWN",
     duplicateRisk,
     hasWebsiteOrDomain: Boolean(domain || raw.url),
-    hasDecisionMakerContact: analysis.decisionChain.some((m) => m.personName) || Boolean(email || phone),
+    hasDecisionMakerContact: reviewedAnalysis.decisionChain.some((m) => m.personName) || Boolean(email || phone),
   });
 
   // Disposition: weak results shelved, never exported.
@@ -385,36 +442,69 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
         ? "HISTORICAL_EVIDENCE"
         : "LEAD_CANDIDATE";
 
+  // A verification reject or a review REJECT verdict forces the lead to REJECTED.
+  const forcedReject = verification.verdict === "REJECT" || review.reject;
+
   // REJECT-band leads that never got a real LLM analysis go to WATCHLIST
   // instead — a re-analyze can recover them; a hard reject cannot.
   const status =
-    verification.verdict === "REJECT" || (banding.band === "REJECT" && llmStatus === "ANALYZED")
+    forcedReject || (band === "REJECT" && llmStatus === "ANALYZED")
       ? "REJECTED"
-      : disposition !== "LEAD_CANDIDATE" || banding.band === "WATCHLIST" || banding.band === "REJECT"
+      : disposition !== "LEAD_CANDIDATE" || band === "WATCHLIST" || band === "REJECT"
         ? "WATCHLIST"
-        : banding.band === "QUALIFIED_NURTURE"
+        : band === "QUALIFIED_NURTURE"
           ? "NEEDS_VERIFICATION"
           : "NEEDS_ENRICHMENT";
 
-  // The Company IS the Account. A converted lead has a demand signal, so the
-  // account enters the universe at lifecycle LEAD, sourced from web search.
-  const company = await prisma.company.create({
-    data: {
-      name: companyName,
-      domain: domain ?? null,
-      website: domain ? `https://${normalizeDomain(domain)}` : null,
-      country: campaign.leadType === "EXPORT" ? geoGuess : "India",
-      state: campaign.leadType === "DOMESTIC" ? geoGuess : null,
-      email,
-      phone,
-      lifecycleStage: "LEAD",
-      originSource: "WEB_SEARCH",
-      originCampaignId: campaign.id,
-      accountType: analysis.accountProfile?.accountType ?? null,
-    },
+  // The Company IS the Account. Canonicalize at the account layer so two leads
+  // for the same real-world company attach to ONE account instead of forking a
+  // duplicate — the same account dedup the directory/collector/event promotion
+  // paths already use. Only reuse on a HIGH-confidence match; otherwise create.
+  const accountDup = await findAccountDuplicate({
+    company: companyName,
+    website: domain ?? undefined,
+    email: email ?? undefined,
+    state: campaign.leadType === "DOMESTIC" ? geoGuess : undefined,
+    country: campaign.leadType === "EXPORT" ? geoGuess : undefined,
   });
+  const website = domain ? `https://${normalizeDomain(domain)}` : null;
+  let company;
+  if (accountDup.confidence === "HIGH" && accountDup.companyId) {
+    // Attach to the canonical account: backfill missing contact fields (never
+    // overwrite) and promote a pre-LEAD account to LEAD (a demand signal now
+    // exists), preserving its original provenance and any higher lifecycle stage.
+    const existing = await prisma.company.findUniqueOrThrow({ where: { id: accountDup.companyId } });
+    const PRE_LEAD_STAGES = ["UNIVERSE_RECORD", "TARGET_ACCOUNT", "RESEARCHING", "PROSPECT", "DEMAND_SIGNAL_DETECTED"];
+    company = await prisma.company.update({
+      where: { id: existing.id },
+      data: {
+        domain: existing.domain ?? domain ?? null,
+        website: existing.website ?? website,
+        email: existing.email ?? email,
+        phone: existing.phone ?? phone,
+        accountType: existing.accountType ?? reviewedAnalysis.accountProfile?.accountType ?? null,
+        lifecycleStage: PRE_LEAD_STAGES.includes(existing.lifecycleStage) ? "LEAD" : existing.lifecycleStage,
+      },
+    });
+  } else {
+    company = await prisma.company.create({
+      data: {
+        name: companyName,
+        domain: domain ?? null,
+        website,
+        country: campaign.leadType === "EXPORT" ? geoGuess : "India",
+        state: campaign.leadType === "DOMESTIC" ? geoGuess : null,
+        email,
+        phone,
+        lifecycleStage: "LEAD",
+        originSource: "WEB_SEARCH",
+        originCampaignId: campaign.id,
+        accountType: reviewedAnalysis.accountProfile?.accountType ?? null,
+      },
+    });
+  }
 
-  const verificationNotes = [...verification.notes, ...(llmError ? [`LLM: ${llmError}`] : [])].join(" | ");
+  const verificationNotes = [...verification.notes, ...review.reasons, ...(llmError ? [`LLM: ${llmError}`] : [])].join(" | ");
 
   const lead = await prisma.discoveredLead.create({
     data: {
@@ -423,7 +513,7 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
       leadType: campaign.leadType,
       engineType,
       projectName: campaign.leadType === "DOMESTIC" ? raw.title.slice(0, 150) : null,
-      buyerType: analysis.companyProfile.buyerType ?? campaign.customerType,
+      buyerType: reviewedAnalysis.companyProfile.buyerType ?? campaign.customerType,
       country: campaign.leadType === "EXPORT" ? geoGuess : "India",
       state: campaign.leadType === "DOMESTIC" ? geoGuess : null,
       sourceUrls: JSON.stringify([raw.url]),
@@ -437,18 +527,20 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
       enrichmentPriority: enrich.priority,
       enrichmentReason: enrich.reason,
       score: score.total,
-      priorityBand: banding.band,
+      priorityBand: band,
       duplicateConfidence: duplicateRisk,
-      rawData: JSON.stringify({ rawResultId, verification, hotGateDemotions: banding.demotions, scoreRationale: score.rationale }),
+      rawData: JSON.stringify({ rawResultId, verification, hotGateDemotions: banding.demotions, reviewReasons: review.reasons, reviewReject: review.reject, reviewDemote: review.demote, scoreRationale: score.rationale }),
       nextAction:
         verification.verdict === "REJECT"
           ? "Rejected at verification"
-          : analysis.nextAction,
+          : review.reject
+            ? "Rejected at quality-review audit"
+            : reviewedAnalysis.nextAction,
     },
   });
 
   // Persist the analysis document as typed rows + lead columns.
-  await applyAnalysis(lead.id, analysis, llmStatus === "ANALYZED" ? "LLM" : "RULES");
+  await applyAnalysis(lead.id, reviewedAnalysis, llmStatus === "ANALYZED" ? "LLM" : "RULES");
 
   await prisma.leadScore.create({
     data: {
@@ -461,9 +553,9 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
       actionability: score.actionability,
       engineModifier: score.engineModifier,
       engineModifierRationale: score.engineModifierRationale.join("; ") || null,
-      subcomponents: JSON.stringify(score.subcomponents),
+      subcomponents: JSON.stringify({ ...score.subcomponents, evidenceQuality: score.evidenceQuality }),
       confidence: score.confidence,
-      rationale: JSON.stringify([...score.rationale, ...banding.demotions.map((d) => `Hot-gate demotion: ${d}`)]),
+      rationale: JSON.stringify([...score.rationale, ...reviewDemotions.map((d) => `Review/Hot-gate demotion: ${d}`)]),
     },
   });
 
@@ -475,7 +567,7 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
   }
 
   await prisma.rawSearchResult.update({ where: { id: rawResultId }, data: { processingStatus: "CONVERTED" } });
-  return { ok: true as const, leadId: lead.id, score: score.total, band: banding.band, status, verification, duplicateRisk, llmStatus };
+  return { ok: true as const, leadId: lead.id, score: score.total, band, status, verification, duplicateRisk, llmStatus, reviewReject: review.reject, reviewDemote: review.demote };
 }
 
 // ------------------------------------------------------------- Re-analysis
@@ -484,18 +576,19 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
 export async function reanalyzeLead(leadId: string) {
   const lead = await prisma.discoveredLead.findUniqueOrThrow({
     where: { id: leadId },
-    include: { rawResult: { include: { sourcePages: true } } },
+    include: { rawResult: { include: { sourcePages: true } }, company: true },
   });
   if (!lead.rawResult) return { ok: false as const, error: "Lead has no raw search result to analyze." };
   const page = lead.rawResult.sourcePages.find((p) => p.status === "EXTRACTED");
   const pageContacts: { emails: string[]; phones: string[] } = page?.extractedContacts
     ? JSON.parse(page.extractedContacts)
     : { emails: [], phones: [] };
+  const geography = lead.state ?? lead.country ?? "";
 
   const { analysis, llmStatus, llmError } = await analyzeLeadSource({
     engineType: lead.engineType,
     leadType: lead.leadType,
-    geography: lead.state ?? lead.country ?? "",
+    geography,
     title: lead.rawResult.title,
     snippet: lead.rawResult.snippet,
     url: lead.rawResult.url,
@@ -504,10 +597,32 @@ export async function reanalyzeLead(leadId: string) {
     preScore: lead.rawResult.preScore,
   });
 
-  await applyAnalysis(leadId, analysis, llmStatus === "ANALYZED" ? "LLM" : "RULES");
+  // Same evidence-quality review as first conversion. Triangulation corrections
+  // persist via applyAnalysis (so rescore reflects them); reject/demote verdicts
+  // are applied on top of the deterministic rescore.
+  const review = await reviewLeadAnalysis(analysis, {
+    engineType: lead.engineType,
+    leadType: lead.leadType,
+    companyName: lead.company?.name ?? lead.rawResult.title,
+    geography,
+    sourceUrl: lead.rawResult.url,
+  });
+
+  await applyAnalysis(leadId, review.analysis, llmStatus === "ANALYZED" ? "LLM" : "RULES");
   await prisma.discoveredLead.update({ where: { id: leadId }, data: { llmStatus } });
   const rescored = await rescoreLead(leadId);
-  return { ok: true as const, llmStatus, llmError, score: rescored.total, band: rescored.band };
+
+  let band = rescored.band;
+  if (review.reject || review.demote) {
+    const data: { status?: string; priorityBand?: string } = {};
+    if (review.reject) data.status = "REJECTED";
+    if (review.demote && (band === "IMMEDIATE_HOT" || band === "HOT")) {
+      band = "QUALIFIED_NURTURE";
+      data.priorityBand = band;
+    }
+    if (Object.keys(data).length) await prisma.discoveredLead.update({ where: { id: leadId }, data });
+  }
+  return { ok: true as const, llmStatus, llmError, score: rescored.total, band, reviewReject: review.reject, reviewDemote: review.demote };
 }
 
 // Deterministic rescore from persisted rows (used after evidence dismiss,
@@ -538,6 +653,7 @@ export async function rescoreLead(leadId: string) {
       confidence: s.confidence,
       independentSignalGroup: s.independentSignalGroup,
       status: s.status,
+      factOrInference: s.factOrInference,
     })),
     chain: lead.decisionChain.map((m) => ({ role: m.role, personName: m.personName, orgName: m.orgName, influence: m.influence, identified: m.identified })),
     opportunities: lead.productOpportunities.map((o) => ({ productCategory: o.productCategory, confidence: o.confidence, estValueBand: o.estValueBand, competitorBrand: o.competitorBrand })),
@@ -580,7 +696,7 @@ export async function rescoreLead(leadId: string) {
         actionability: score.actionability,
         engineModifier: score.engineModifier,
         engineModifierRationale: score.engineModifierRationale.join("; ") || null,
-        subcomponents: JSON.stringify(score.subcomponents),
+        subcomponents: JSON.stringify({ ...score.subcomponents, evidenceQuality: score.evidenceQuality }),
         confidence: score.confidence,
         rationale: JSON.stringify([...score.rationale, ...banding.demotions.map((d) => `Hot-gate demotion: ${d}`)]),
       },

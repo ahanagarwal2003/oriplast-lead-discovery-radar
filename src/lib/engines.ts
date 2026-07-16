@@ -25,7 +25,7 @@ export interface EngineScoreInputs {
   projectStage: string;
   opportunitySizeBand: string;
   geography?: string | null;
-  signals: { signalType: string; sourceTier: number; confidence: number; independentSignalGroup: string | null; status: string }[];
+  signals: { signalType: string; sourceTier: number; confidence: number; independentSignalGroup: string | null; status: string; factOrInference?: string }[];
   chain: { role: string; personName: string | null; orgName: string | null; influence: string; identified: boolean }[];
   opportunities: { productCategory: string; confidence: string; estValueBand: string; competitorBrand?: string | null }[];
   historical: { isRecurring: boolean; productCategory: string | null }[];
