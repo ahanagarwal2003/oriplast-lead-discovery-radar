@@ -14,12 +14,61 @@ import { clayEnrich } from "./clay";
 import { apolloFindPeople } from "./apollo";
 import { nimbleEnrich } from "./nimble";
 import { scoreLeadV2, bandForScore, enrichmentPriorityFor, countIndependentGroups, type EngineScoreInputs } from "./scoring";
+import { scoreLead, type LeadScoreResult } from "./leadScoring";
+import { inputsFromAnalysis, inputsFromPersisted } from "./qualificationInputs";
+import { bandForClass } from "@/lib/scoringPolicy";
 import { analyzeWithRules, analyzeLeadSource, applyAnalysis, prequalifyResultLLM, reviewLeadAnalysis, type LeadAnalysis, type AnalysisInput } from "./llmInference";
 import { verifyLead, prequalifyResult } from "./verification";
 import { findDuplicates, highestRisk, normalizeDomain } from "./deduplication";
 import { findAccountDuplicate } from "./directoryImport";
 import { generateMessage } from "./messageGeneration";
 import { pickVariantsForRun, substituteRunTimePlaceholders } from "./queryVariants";
+
+/** The v3 columns written alongside every LeadScore row. Centralised so the
+ *  discovery path and the re-score path can never drift apart. */
+function v3ScoreColumns(v3: LeadScoreResult) {
+  return {
+    accountFit: v3.accountFit,
+    opportunityIntent: v3.opportunityIntent,
+    actionabilityScore: v3.actionability,
+    evidenceConfidence: v3.evidenceConfidence,
+    overallPriority: v3.overallPriority,
+    uncappedPriority: v3.uncappedPriority,
+    leadClass: v3.leadClass,
+    scorePolicyVersion: v3.policyVersion,
+    scoreTrace: JSON.stringify({
+      gates: v3.gates,
+      caps: v3.caps,
+      penalties: v3.penalties,
+      subScores: v3.subScores,
+      evidenceComponents: v3.evidenceComponents,
+      missingFields: v3.missingFields,
+      tierAReason: v3.tierAReason,
+      upliftEvidence: v3.upliftEvidence,
+      rationale: v3.rationale,
+    }),
+  };
+}
+
+/** The v3 qualification columns mirrored onto the lead itself, so list pages and
+ *  filters can query them without unpacking the trace JSON. */
+function v3LeadColumns(v3: LeadScoreResult) {
+  return {
+    leadClass: v3.leadClass,
+    accountFitScore: v3.accountFit,
+    opportunityIntentScore: v3.opportunityIntent,
+    actionabilityScore: v3.actionability,
+    evidenceConfidence: v3.evidenceConfidence,
+    overallPriority: v3.overallPriority,
+    gateResults: JSON.stringify(v3.gates),
+    capsApplied: JSON.stringify(v3.caps),
+    penaltiesApplied: JSON.stringify(v3.penalties),
+    missingFields: JSON.stringify(v3.missingFields),
+    tierAReason: v3.tierAReason,
+    upliftEvidence: JSON.stringify(v3.upliftEvidence),
+    scorePolicyVersion: v3.policyVersion,
+  };
+}
 
 export function classifyPersona(title?: string | null): string {
   const t = (title ?? "").toLowerCase();
@@ -416,10 +465,27 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
   const score = scoreLeadV2(scoreInputs);
   const banding = bandForScore(score.total, scoreInputs);
 
-  // Apply the review verdicts on top of the rules banding: DEMOTE caps the band
-  // below Hot; REJECT forces the lead to REJECTED (like a verification reject).
+  // v3 decides the lead's class and priority. The v2 breakdown above is still
+  // computed because LeadScore's legacy columns and the existing dashboards read
+  // it, but it no longer determines anything.
+  const v3 = scoreLead(
+    inputsFromAnalysis(reviewedAnalysis, {
+      engineType,
+      leadType: campaign.leadType,
+      geography: geoGuess,
+      url: raw.url,
+      companyName,
+      hasEmail: Boolean(email),
+      hasPhone: Boolean(phone),
+      duplicateConfidence: duplicateRisk,
+      pageText: fullText,
+    })
+  );
+
+  // Apply the review verdicts on top: DEMOTE caps the band below Hot; REJECT
+  // forces the lead to REJECTED (like a verification reject).
   const reviewDemotions = [...banding.demotions, ...review.reasons];
-  let band = banding.band;
+  let band = bandForClass(v3.leadClass);
   if (review.demote && (band === "IMMEDIATE_HOT" || band === "HOT")) {
     band = "QUALIFIED_NURTURE";
   }
@@ -526,8 +592,9 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
       llmStatus,
       enrichmentPriority: enrich.priority,
       enrichmentReason: enrich.reason,
-      score: score.total,
+      score: v3.overallPriority,
       priorityBand: band,
+      ...v3LeadColumns(v3),
       duplicateConfidence: duplicateRisk,
       rawData: JSON.stringify({ rawResultId, verification, hotGateDemotions: banding.demotions, reviewReasons: review.reasons, reviewReject: review.reject, reviewDemote: review.demote, scoreRationale: score.rationale }),
       nextAction:
@@ -556,6 +623,7 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
       subcomponents: JSON.stringify({ ...score.subcomponents, evidenceQuality: score.evidenceQuality }),
       confidence: score.confidence,
       rationale: JSON.stringify([...score.rationale, ...reviewDemotions.map((d) => `Review/Hot-gate demotion: ${d}`)]),
+      ...v3ScoreColumns(v3),
     },
   });
 
@@ -637,6 +705,7 @@ export async function rescoreLead(leadId: string) {
       historicalRequirements: true,
       accountProfile: true,
       contacts: { where: { status: { not: "REJECTED" } } },
+      company: true,
     },
   });
 
@@ -670,8 +739,15 @@ export async function rescoreLead(leadId: string) {
 
   const score = scoreLeadV2(inputs);
   const banding = bandForScore(score.total, inputs);
+
+  // Same v3 model as first conversion, fed from the persisted rows. Both paths
+  // share inputsFrom* derivation so a re-score cannot move a lead without new
+  // evidence.
+  const v3 = scoreLead(inputsFromPersisted(lead));
+  const v3Band = bandForClass(v3.leadClass);
+
   const enrich = enrichmentPriorityFor({
-    score: score.total,
+    score: v3.overallPriority,
     independentSignalGroups: countIndependentGroups(inputs.signals),
     productFitConfirmed: lead.productOpportunities.some((o) => o.confidence !== "LOW"),
     windowKnown: lead.procurementWindow !== "UNKNOWN",
@@ -683,7 +759,13 @@ export async function rescoreLead(leadId: string) {
   await prisma.$transaction([
     prisma.discoveredLead.update({
       where: { id: leadId },
-      data: { score: score.total, priorityBand: banding.band, enrichmentPriority: enrich.priority, enrichmentReason: enrich.reason },
+      data: {
+        score: v3.overallPriority,
+        priorityBand: v3Band,
+        ...v3LeadColumns(v3),
+        enrichmentPriority: enrich.priority,
+        enrichmentReason: enrich.reason,
+      },
     }),
     prisma.leadScore.create({
       data: {
@@ -699,11 +781,12 @@ export async function rescoreLead(leadId: string) {
         subcomponents: JSON.stringify({ ...score.subcomponents, evidenceQuality: score.evidenceQuality }),
         confidence: score.confidence,
         rationale: JSON.stringify([...score.rationale, ...banding.demotions.map((d) => `Hot-gate demotion: ${d}`)]),
+        ...v3ScoreColumns(v3),
       },
     }),
   ]);
 
-  return { total: score.total, band: banding.band, demotions: banding.demotions };
+  return { total: v3.overallPriority, band: v3Band, leadClass: v3.leadClass, demotions: banding.demotions };
 }
 
 // ---------------------------------------------------------------- Stage 5/6/7

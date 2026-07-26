@@ -23,8 +23,28 @@ const SELLER_JUNK = [
   "manufacturer & exporter", "pipe manufacturer", "pipes manufacturer", "fittings manufacturer",
   "for sale", "buy online", "price list", "wholesale price", "b2b marketplace", "made in china",
 ];
-const STALE_ONLY = ["completed in 2019", "completed in 2020", "completed in 2021", "completed in 2022", "inaugurated in 2019", "inaugurated in 2020", "inaugurated in 2021", "inaugurated in 2022", "was built in"];
-const FRESH_HINTS = ["2026", "2027", "announced", "upcoming", "will", "to be", "expansion", "tender", "seeking", "hiring", "new"];
+// Staleness is relative, never a hardcoded year list. The previous version
+// enumerated "completed in 2019".."completed in 2022", so from 2023 onward it
+// silently matched nothing and freshness filtering quietly stopped working.
+const COMPLETION_VERBS = "completed|inaugurated|commissioned|opened|finished|delivered|handed over";
+const STALE_YEAR_CUTOFF_YEARS = 3;
+
+/** Text describing something finished more than `cutoffYears` ago. */
+export function mentionsStaleCompletion(text: string, now = new Date(), cutoffYears = STALE_YEAR_CUTOFF_YEARS): boolean {
+  const cutoff = now.getFullYear() - cutoffYears;
+  const re = new RegExp(`\\b(?:${COMPLETION_VERBS})\\b[^.]{0,20}?\\b(19|20)(\\d{2})\\b`, "gi");
+  for (const m of text.matchAll(re)) {
+    if (Number(`${m[1]}${m[2]}`) <= cutoff) return true;
+  }
+  return /\bwas built in\b/i.test(text);
+}
+
+/** Forward-looking or current-activity language. */
+export function mentionsFreshSignal(text: string, now = new Date()): boolean {
+  const years = [now.getFullYear(), now.getFullYear() + 1].map(String);
+  if (years.some((y) => text.includes(y))) return true;
+  return /\b(announced|upcoming|will|to be|expansion|tender|seeking|hiring|new|underway|ongoing|invites?|due)\b/i.test(text);
+}
 
 export function prequalifyResult(input: {
   title: string;
@@ -46,8 +66,8 @@ export function prequalifyResult(input: {
     return { disposition: "REJECTED", reasons: ["Engine disqualifier keyword matched"] };
   }
 
-  const isStale = STALE_ONLY.some((s) => text.includes(s));
-  const isFresh = FRESH_HINTS.some((s) => text.includes(s));
+  const isStale = mentionsStaleCompletion(text);
+  const isFresh = mentionsFreshSignal(text);
   if (isStale && !isFresh) {
     return { disposition: "HISTORICAL_EVIDENCE", reasons: ["Past project with no current activity — kept as historical evidence"] };
   }
@@ -84,7 +104,6 @@ export interface VerificationOutcome {
 
 const GOVT_ONLY_SIGNALS = ["government tender", "e-tender", "etender", "gem portal", "ministry of", "municipal tender", "nit no"];
 const PRIVATE_ROUTE_SIGNALS = ["epc", "contractor", "developer", "private", "consultant", "awarded to"];
-const STALE_SIGNALS = ["completed in 2019", "completed in 2020", "completed in 2021", "completed in 2022", "inaugurated in 2019", "inaugurated in 2020", "inaugurated in 2021", "inaugurated in 2022"];
 const IRRELEVANT_SIGNALS = ["tourist", "recipe", "movie", "cricket score", "top 10 places", "travel guide", "restaurant guide"];
 const EXPORT_PRODUCT_SIGNALS = ["pipe", "pvc", "cpvc", "hdpe", "plumbing", "fitting", "sanitaryware", "irrigation", "building material", "hardware", "water tank", "construction material"];
 
@@ -107,17 +126,24 @@ export function verifyLead(input: VerificationInput): VerificationOutcome {
   if (input.leadType === "EXPORT" && !EXPORT_PRODUCT_SIGNALS.some((s) => lower.includes(s))) {
     return { verdict: "REJECT", notes: ["Export company does not appear to handle relevant product categories."] };
   }
-  if (STALE_SIGNALS.some((s) => lower.includes(s))) {
+  if (mentionsStaleCompletion(lower)) {
     return { verdict: "REJECT", notes: ["Project appears old or already completed."] };
   }
 
+  // A government tender is an OPPORTUNITY, not a disqualifier. This previously
+  // hard-rejected any public procurement lacking private-route keywords, which
+  // deleted live official tenders — the single most valuable lead type — before
+  // they could be scored. Ori-Plast can bid directly, register as an approved
+  // vendor, or supply through the successful bidder. Route construction now
+  // happens in scoring; verification only records which routes look available.
   const govtHits = GOVT_ONLY_SIGNALS.some((s) => lower.includes(s));
   const privateRoute = PRIVATE_ROUTE_SIGNALS.some((s) => lower.includes(s));
-  if (govtHits && !privateRoute) {
-    return { verdict: "REJECT", notes: ["Government-only tender with no private contractor/EPC route."] };
-  }
-  if (govtHits && privateRoute) {
-    notes.push("Government project but a private contractor/EPC route exists — kept.");
+  if (govtHits) {
+    notes.push(
+      privateRoute
+        ? "Government project with an identified private contractor/EPC route."
+        : "Government procurement — route is direct bid or vendor registration; confirm the approved-make list."
+    );
   }
 
   if (!input.hasContactPath) {
