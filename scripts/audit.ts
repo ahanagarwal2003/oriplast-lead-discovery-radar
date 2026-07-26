@@ -326,6 +326,22 @@ async function main() {
   const merges = await prisma.mergeEvent.count({ where: { undoneAt: null, undoPayload: null } });
   check("Every live merge has an undo payload", merges === 0, merges ? `${merges} irreversible merge(s)` : undefined);
 
+  // runCampaign used to insert a row per Tavily hit with no dedup, so re-running
+  // a campaign re-stored every URL it found — one had nine copies, and reviewers
+  // were judging the same page more than once. Guard against the regression.
+  const dupRaw = await prisma.$queryRawUnsafe<{ c: bigint }[]>(
+    `SELECT COALESCE(SUM(n-1),0) c FROM (
+       SELECT COUNT(*) n FROM RawSearchResult r
+       JOIN DiscoveryRun run ON run.id = r.runId
+       GROUP BY r.url, run.campaignId HAVING n > 1)`
+  );
+  const dupRawCount = Number(dupRaw[0]?.c ?? 0);
+  check(
+    "No duplicate raw results within a campaign",
+    dupRawCount === 0,
+    dupRawCount ? `${dupRawCount} redundant row(s) — run scripts/dedupe-raw-results.ts` : undefined
+  );
+
   console.log(failures === 0 ? "\nAUDIT CLEAN" : `\nAUDIT FAILED: ${failures} check(s)`);
   if (failures > 0) process.exitCode = 1;
 }

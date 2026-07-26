@@ -192,7 +192,22 @@ export async function runCampaign(campaignId: string) {
 
   const run = await prisma.discoveryRun.create({ data: { campaignId, status: "RUNNING" } });
 
+  // URLs this campaign has already stored. Without this a re-run re-inserts
+  // every result it finds again: one URL had accumulated NINE copies in a single
+  // campaign, and reviewers were judging the same page more than once — five
+  // URLs ended up with copies in conflicting states. Scoped to the campaign, so
+  // a different campaign legitimately finding the same page still records it.
+  const seenUrls = new Set(
+    (
+      await prisma.rawSearchResult.findMany({
+        where: { run: { campaignId } },
+        select: { url: true },
+      })
+    ).map((r) => r.url)
+  );
+
   let stored = 0;
+  let skippedDuplicates = 0;
   const errors: string[] = [];
   let notConfigured = false;
 
@@ -209,6 +224,15 @@ export async function runCampaign(campaignId: string) {
 
     let variantStored = 0;
     for (const r of search.data) {
+      // Already stored for this campaign — skip before spending any LLM prequal
+      // budget on it. Tavily returns overlapping results across query variants,
+      // so this fires often within a single run too.
+      if (seenUrls.has(r.url)) {
+        skippedDuplicates++;
+        continue;
+      }
+      seenUrls.add(r.url);
+
       const prequal = prequalifyResult({ title: r.title, snippet: r.content, url: r.url, engineType: campaign.engineType });
 
       // Free keyword prequal decides the disposition; for the results it lets
@@ -336,7 +360,7 @@ export async function runCampaign(campaignId: string) {
   const { recomputeCampaignMetrics } = await import("./campaignMetrics");
   await recomputeCampaignMetrics(campaignId).catch(() => {});
 
-  return { runId: run.id, ok: true as const, resultCount: stored, queriesRun: queries.length };
+  return { runId: run.id, ok: true as const, resultCount: stored, queriesRun: queries.length, skippedDuplicates };
 }
 
 // ---------------------------------------------------------------- Stage 3

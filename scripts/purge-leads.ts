@@ -18,6 +18,10 @@
 //     is a record of real fieldwork.
 //   * LookalikeSeedAccount — a standalone uploaded seed list with no account FK.
 //
+// AgentRecommendation rows for the deleted leads go too. They reference their
+// target by a polymorphic id with no foreign key, so the database will happily
+// let them outlive it.
+//
 // Order matters: children before parents, or foreign keys reject the delete.
 
 import { prisma } from "../src/lib/prisma";
@@ -85,6 +89,13 @@ async function main() {
     prisma.duplicateCandidate.deleteMany({ where: { OR: [{ leadAId: { in: leadIds } }, { leadBId: { in: leadIds } }] } }),
     // Contacts are attached to a lead and/or an account.
     prisma.contact.deleteMany({ where: { OR: [{ leadId: { in: leadIds } }, { companyId: { in: companyIds } }] } }),
+
+    // AgentRecommendation uses a polymorphic targetId with no foreign key, so
+    // nothing stops it outliving its target — it just becomes an orphan the
+    // audit flags. The ENRICHMENT and LEAD_DECISION queues target leads.
+    prisma.agentRecommendation.deleteMany({
+      where: { queue: { in: ["ENRICHMENT", "LEAD_DECISION"] }, targetId: { in: leadIds } },
+    }),
 
     // --- the leads themselves
     prisma.discoveredLead.deleteMany({ where: { id: { in: leadIds } } }),
