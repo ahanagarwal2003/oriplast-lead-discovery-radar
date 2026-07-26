@@ -288,15 +288,43 @@ export const SIGNAL_TYPE_LABELS: Record<SignalType, string> = {
   OTHER: "Other",
 };
 
-// Signal types that count as an explicit product/project requirement (NeedLikelihood).
+// Signal types that count as an explicit product/project requirement.
+//
+// DISTRIBUTOR_PRODUCT_LISTING was removed here: a page listing products for
+// sale proves the account stocks the category, never that it is buying now.
+// Counting it as explicit demand is the defect that let dealer catalogues score
+// like live tenders. It still contributes to Account Fit via
+// `evidenceOfPurchasing` — which is the dimension it actually belongs in.
+// IMPORT_EVIDENCE is a trigger: a recent or repeated shipment record is one of
+// the qualifying buying triggers, since it proves the buyer is sourcing this
+// category now. It is only as good as its date, which is why an undated import
+// still fails the freshness gate and takes CAP_UNKNOWN_SIGNAL_DATE.
 export const EXPLICIT_NEED_SIGNAL_TYPES: SignalType[] = [
   "PROCUREMENT_NOTICE",
   "VENDOR_REGISTRATION",
   "MEP_AWARD",
   "PLUMBING_AWARD",
   "PRODUCT_REQUIREMENT",
-  "DISTRIBUTOR_PRODUCT_LISTING",
   "SAPLING_PROCUREMENT",
+  "IMPORT_EVIDENCE",
+];
+
+/** Signals proving an active RFQ, tender, registration or repeat-buying
+ *  pattern — someone is evaluating suppliers right now. */
+export const ACTIVE_EVALUATION_SIGNAL_TYPES: SignalType[] = [
+  "PROCUREMENT_NOTICE",
+  "VENDOR_REGISTRATION",
+  "MEP_AWARD",
+  "PLUMBING_AWARD",
+  "CONTRACTOR_AWARD",
+  "IMPORT_EVIDENCE",
+  "PRODUCT_REQUIREMENT",
+];
+
+/** Signals that establish the account but never current demand. */
+export const LISTING_ONLY_SIGNAL_TYPES: SignalType[] = [
+  "DISTRIBUTOR_PRODUCT_LISTING",
+  "COMPETITOR_BRAND_LISTING",
 ];
 
 export const RELEVANCE_LEVELS = ["HIGH", "MEDIUM", "LOW", "NONE"] as const;
@@ -306,22 +334,194 @@ export const EVIDENCE_STATUSES = ["ACTIVE", "DISMISSED", "VERIFIED"] as const;
 
 // ---------------------------------------------------------- Source reliability
 
-// Tier 1: official/owner/government · Tier 2: contractor/consultant/industry
-// Tier 3: reputable media · Tier 4: aggregators/directories (default).
-export const SOURCE_TIER_RULES: { tier: 1 | 2 | 3 | 4; baseReliability: number; patterns: string[] }[] = [
-  { tier: 1, baseReliability: 90, patterns: [".gov.", ".gov/", ".nic.in", "rera", "sebi", "bseindia", "nseindia", "environmentclearance", "gem.gov", "eprocure"] },
-  { tier: 3, baseReliability: 65, patterns: ["economictimes", "business-standard", "livemint", "constructionworld", "moneycontrol", "thehindu", "timesofindia", "hindustantimes", "constructionweek", "zawya", "gulfnews", "khaleejtimes", "reuters", "bloomberg"] },
-  { tier: 4, baseReliability: 35, patterns: ["indiamart", "justdial", "tradeindia", "alibaba", "exportersindia", "yellowpages", "sulekha", "facebook.com", "instagram.com", "youtube.com", "pinterest", "quora", "reddit"] },
+// Source taxonomy v3.
+//
+//   Tier 1 — primary/authoritative: official portals, NIT/BOQ documents, project
+//            owner and authority sites, filings, official customs/trade records
+//   Tier 2 — strong secondary: credible trade press, recognised project
+//            databases, reputable business news, trade associations
+//   Tier 3 — discovery only: aggregators, directories, marketplaces, social,
+//            dealer/product listings, search-result snippets
+//   Tier 4 — weak/unverified: scraped mirrors, document hosts, content farms,
+//            untraceable PDFs, anything with no URL or no date
+//
+// The critical change from v2: an UNKNOWN domain is Tier 4, not Tier 2. v2
+// treated any unrecognised site as a trustworthy company website, which is how
+// dealer pages and competitor sites carried full-weight evidence into Hot leads.
+// A company's own site earns Tier 1 only once entity identity is verified
+// (Stage B sets `verifiedOfficialDomain`), which is why `sourceTierForUrl`
+// accepts that hint rather than guessing from the URL alone.
+
+export const SOURCE_ROLES = [
+  "OFFICIAL",
+  "PROJECT_OWNER",
+  "TRADE_PRESS",
+  "AGGREGATOR",
+  "DIRECTORY",
+  "MARKETPLACE",
+  "SOCIAL",
+  "DOC_HOST",
+  "UNKNOWN",
+] as const;
+export type SourceRole = (typeof SOURCE_ROLES)[number];
+
+export interface SourceAssessment {
+  tier: 1 | 2 | 3 | 4;
+  baseReliability: number;
+  role: SourceRole;
+  /** Aggregators may DISCOVER a lead but never confirm it when an official
+   *  source should exist. Drives CAP_AGGREGATOR_UNVERIFIED. */
+  isAggregator: boolean;
+  /** Content that is routinely syndicated verbatim; two such hits are one
+   *  source, not independent corroboration. */
+  isSyndicatable: boolean;
+  /** A search-results or category listing rather than a specific opportunity.
+   *  The prompt forbids these as the sole source for any scored claim. */
+  isSearchOrCategoryPage: boolean;
+}
+
+const SOURCE_PATTERNS: { role: SourceRole; tier: 1 | 2 | 3 | 4; baseReliability: number; patterns: string[] }[] = [
+  {
+    role: "OFFICIAL",
+    tier: 1,
+    baseReliability: 90,
+    // Host fragments only. Government TLD/SLD suffixes plus named official
+    // procurement platforms. Deliberately does NOT include bare tender
+    // vocabulary — every aggregator puts "tender" in its hostname too.
+    patterns: [
+      ".gov.", ".gov", ".nic.in", ".go.ke", ".go.tz", ".gob.", ".gouv.",
+      "eprocure", "gem.gov", "etenders.", "e-tenders.", "tenderwizard", "nprocure",
+      "bseindia", "nseindia", "environmentclearance", "parivesh", "rera.",
+    ],
+  },
+  {
+    role: "TRADE_PRESS",
+    tier: 2,
+    baseReliability: 65,
+    patterns: [
+      "economictimes", "business-standard", "livemint", "moneycontrol", "thehindu", "timesofindia",
+      "hindustantimes", "financialexpress", "constructionworld", "constructionweek", "projectstoday",
+      "themetrorailguy", "swarajyamag", "zawya", "gulfnews", "khaleejtimes", "arabianbusiness",
+      "reuters", "bloomberg", "thedailystar", "thebusinessstandard", "kathmandupost", "dailynews.lk",
+    ],
+  },
+  {
+    role: "AGGREGATOR",
+    tier: 3,
+    baseReliability: 35,
+    patterns: [
+      "tenderkart", "tendertiger", "tenderdetail", "bidassist", "tendersontime", "biddetail",
+      "railway-tenders", "tenderdetails", "globaltenders", "tendersinfo", "bidsinfo", "tender247",
+      "volza", "seair", "importgenius", "panjiva", "exportgenius", "zauba",
+    ],
+  },
+  {
+    role: "DIRECTORY",
+    tier: 3,
+    baseReliability: 30,
+    patterns: ["justdial", "yellowpages", "sulekha", "indiayellowpages", "kompass", "yelp", "tradeford"],
+  },
+  {
+    role: "MARKETPLACE",
+    tier: 3,
+    baseReliability: 25,
+    patterns: ["indiamart", "tradeindia", "alibaba", "exportersindia", "made-in-china", "amazon.", "flipkart", "udaan"],
+  },
+  {
+    role: "SOCIAL",
+    tier: 3,
+    baseReliability: 25,
+    patterns: ["linkedin.com", "facebook.com", "instagram.com", "youtube.com", "twitter.com", "x.com/", "pinterest", "quora", "reddit", "medium.com"],
+  },
+  {
+    role: "DOC_HOST",
+    tier: 4,
+    baseReliability: 15,
+    patterns: ["scribd.com", "slideshare.net", "docplayer", "issuu.com", "academia.edu", "researchgate", "coursehero", "studylib", "dokumen.pub", "vdocuments"],
+  },
 ];
 
-export function sourceTierForUrl(url: string | null | undefined): { tier: 1 | 2 | 3 | 4; baseReliability: number } {
-  if (!url) return { tier: 4, baseReliability: 35 };
+/** A results listing rather than a specific opportunity. Ranking these like
+ *  real tenders is one of the workbook failures the prompt calls out by name
+ *  ("an expired railway-tender search page scored 98"). */
+const SEARCH_PAGE_PATTERNS = [
+  "/search", "searchresult", "search-result", "/tenders/", "/tender-list", "/category/", "/categories/",
+  "?q=", "&q=", "?st=", "?keyword", "/browse/", "/listing/", "/list/", "/tag/", "/s?",
+];
+
+export function isSearchOrCategoryUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
   const lower = url.toLowerCase();
-  for (const rule of SOURCE_TIER_RULES) {
-    if (rule.patterns.some((p) => lower.includes(p))) return { tier: rule.tier, baseReliability: rule.baseReliability };
+  if (SEARCH_PAGE_PATTERNS.some((p) => lower.includes(p))) return true;
+  // A bare aggregator domain with no path is a landing page, not an opportunity.
+  try {
+    const u = new URL(lower.startsWith("http") ? lower : `https://${lower}`);
+    return u.pathname === "/" || u.pathname === "";
+  } catch {
+    return false;
   }
-  // Company/contractor/consultant own websites default to Tier 2.
-  return { tier: 2, baseReliability: 55 };
+}
+
+export function assessSource(
+  url: string | null | undefined,
+  opts?: {
+    /** Set once Stage B has confirmed this domain really belongs to the named
+     *  entity. Only then does a company's own site count as primary. */
+    verifiedOfficialDomain?: boolean;
+  }
+): SourceAssessment {
+  if (!url || !url.trim()) {
+    // No URL means the claim is not traceable at all.
+    return { tier: 4, baseReliability: 10, role: "UNKNOWN", isAggregator: false, isSyndicatable: false, isSearchOrCategoryPage: false };
+  }
+  const isSearchOrCategoryPage = isSearchOrCategoryUrl(url);
+
+  // Match the HOSTNAME only, never the whole URL. Matching the full URL makes
+  // path text decide authority: "e-tender" is a substring of the path segment
+  // "state-tenders", so tenderdetail.com/State-tenders/... was being graded a
+  // Tier-1 official portal. Aggregator paths are full of tender vocabulary;
+  // only the host says who published the page.
+  const host = registrableDomain(url) ?? url.toLowerCase();
+
+  for (const rule of SOURCE_PATTERNS) {
+    if (!rule.patterns.some((p) => host.includes(p))) continue;
+    const isAggregator = rule.role === "AGGREGATOR" || rule.role === "DIRECTORY" || rule.role === "MARKETPLACE";
+    return {
+      tier: rule.tier,
+      baseReliability: rule.baseReliability,
+      role: rule.role,
+      isAggregator,
+      isSyndicatable: rule.role === "TRADE_PRESS" || rule.role === "SOCIAL" || isAggregator,
+      isSearchOrCategoryPage,
+    };
+  }
+
+  // Verified entity site → primary. Everything else unrecognised → Tier 4.
+  // This default is deliberately pessimistic; v2's optimistic Tier-2 default is
+  // what let unknown dealer and competitor pages carry full-weight evidence.
+  return opts?.verifiedOfficialDomain
+    ? { tier: 1, baseReliability: 80, role: "PROJECT_OWNER", isAggregator: false, isSyndicatable: false, isSearchOrCategoryPage }
+    : { tier: 4, baseReliability: 30, role: "UNKNOWN", isAggregator: false, isSyndicatable: false, isSearchOrCategoryPage };
+}
+
+/** Back-compatible shim for callers that only need tier + reliability. */
+export function sourceTierForUrl(
+  url: string | null | undefined,
+  opts?: { verifiedOfficialDomain?: boolean }
+): { tier: 1 | 2 | 3 | 4; baseReliability: number } {
+  const a = assessSource(url, opts);
+  return { tier: a.tier, baseReliability: a.baseReliability };
+}
+
+/** Registrable domain, for grouping signals that share an origin. */
+export function registrableDomain(url: string | null | undefined): string | null {
+  if (!url || !url.trim()) return null;
+  try {
+    const u = new URL(url.trim().startsWith("http") ? url.trim() : `https://${url.trim()}`);
+    return u.hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------- Decision chain

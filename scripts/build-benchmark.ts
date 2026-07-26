@@ -73,6 +73,8 @@ export interface BenchmarkCase {
 
   routeText: string;
   nextActionText: string;
+  /** Assigned sales owner, where the workbook records one. */
+  salesOwner: string;
 
   /** What the OLD system said. This column is the baseline — no separate
    *  "before" run is needed or possible, since these scores are what shipped. */
@@ -195,6 +197,7 @@ function domesticCases(table: SheetTable): BenchmarkCase[] {
       },
       routeText: pick(v, "Route"),
       nextActionText: pick(v, "Next_Action"),
+      salesOwner: "",
       baseline: {
         score: toScore(pick(v, "Forensic_Score")),
         quality: pick(v, "Quality"),
@@ -242,6 +245,7 @@ function exportCases(table: SheetTable): BenchmarkCase[] {
       },
       routeText: pick(v, "Recommended Commercial Approach"),
       nextActionText: pick(v, "Exact Next Action"),
+      salesOwner: pick(v, "Owner"),
       baseline: {
         score: toScore(pick(v, "Score")),
         quality: "",
@@ -292,6 +296,7 @@ function rejectedCases(table: SheetTable): BenchmarkCase[] {
       },
       routeText: "",
       nextActionText: "",
+      salesOwner: "",
       baseline: {
         score: null,
         quality: "",
