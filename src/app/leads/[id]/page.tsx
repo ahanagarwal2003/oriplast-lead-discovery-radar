@@ -6,6 +6,7 @@ import { ActionButton } from "@/components/ActionButton";
 import { AgentSuggestion } from "@/components/AgentSuggestion";
 import type { AgentAction } from "@/lib/constants";
 import { CopyButton } from "@/components/CopyButton";
+import { QualificationPanel } from "@/components/QualificationPanel";
 import { StatusBadge, PriorityBadge, ScorePill, EnrichBadge, RiskBadge, WindowBadge, StageBadge, TierBadge } from "@/components/badges";
 import {
   MESSAGE_TYPE_LABELS,
@@ -94,6 +95,22 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
             <ActionButton url={`/api/leads/${lead.id}/messages`} label="Generate messages" variant="primary" />
           </div>
         }
+      />
+
+      <QualificationPanel
+        leadClass={lead.leadClass}
+        overallPriority={lead.overallPriority || lead.score}
+        accountFit={lead.accountFitScore}
+        opportunityIntent={lead.opportunityIntentScore}
+        actionability={lead.actionabilityScore}
+        evidenceConfidence={lead.evidenceConfidence}
+        tierAReason={lead.tierAReason}
+        gateResults={lead.gateResults}
+        capsApplied={lead.capsApplied}
+        penaltiesApplied={lead.penaltiesApplied}
+        missingFields={lead.missingFields}
+        upliftEvidence={lead.upliftEvidence}
+        policyVersion={lead.scorePolicyVersion}
       />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
