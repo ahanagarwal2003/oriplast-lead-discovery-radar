@@ -946,14 +946,18 @@ async function saveEnrichedContacts(
 export async function enrichWithClay(leadId: string) {
   const lead = await prisma.discoveredLead.findUniqueOrThrow({ where: { id: leadId }, include: { company: true } });
 
-  const { checkScoreGate, checkDailyLimit, checkEnrichmentPreconditions } = await import("./creditControl");
+  const { checkScoreGate, checkEnrichmentPreconditions, reserveDailyCredit, settleCredit } = await import("./creditControl");
   const preconditions = await checkEnrichmentPreconditions(leadId, "CLAY");
   if (!preconditions.allowed) return { ok: false as const, error: preconditions.reason };
   const scoreGate = await checkScoreGate("CLAY", lead.score);
   if (!scoreGate.allowed) return { ok: false as const, error: scoreGate.reason };
-  const limitGate = await checkDailyLimit("CLAY");
-  if (!limitGate.allowed) return { ok: false as const, error: limitGate.reason };
   if (lead.clayStatus === "ENRICHED") return { ok: false as const, error: "Clay already enriched this lead — no need to spend another credit." };
+
+  // Reserve BEFORE the call. A read-only limit check lets two concurrent
+  // requests both pass and both spend, so a cap of 5 could spend 6.
+  const reservation = await reserveDailyCredit("CLAY", { subjectId: leadId });
+  if (!reservation.allowed) return { ok: false as const, error: reservation.reason };
+  const reservationId = reservation.reservationId;
 
   await prisma.discoveredLead.update({
     where: { id: leadId },
@@ -981,12 +985,15 @@ export async function enrichWithClay(leadId: string) {
   });
 
   if (!result.ok) {
+    // Release the reservation: a failed call must not burn the day's budget.
+    await settleCredit(reservationId, false);
     await prisma.discoveredLead.update({
       where: { id: leadId },
       data: { clayStatus: "FAILED", enrichmentStatus: "FAILED", status: "NEEDS_ENRICHMENT" },
     });
     return { ok: false as const, error: result.error, notConfigured: result.notConfigured };
   }
+  await settleCredit(reservationId, true);
 
   if (result.data.status === "PENDING_CALLBACK") {
     await prisma.discoveredLead.update({
@@ -1020,13 +1027,11 @@ export async function enrichWithApollo(leadId: string) {
     include: { company: true, contacts: true, decisionChain: true },
   });
 
-  const { checkScoreGate, checkDailyLimit, checkEnrichmentPreconditions } = await import("./creditControl");
+  const { checkScoreGate, checkEnrichmentPreconditions, reserveDailyCredit, settleCredit } = await import("./creditControl");
   const preconditions = await checkEnrichmentPreconditions(leadId, "APOLLO");
   if (!preconditions.allowed) return { ok: false as const, error: preconditions.reason };
   const scoreGate = await checkScoreGate("APOLLO", lead.score);
   if (!scoreGate.allowed) return { ok: false as const, error: scoreGate.reason };
-  const limitGate = await checkDailyLimit("APOLLO");
-  if (!limitGate.allowed) return { ok: false as const, error: limitGate.reason };
 
   // Spec: Apollo only when a named decision-maker is still missing after Clay.
   // If Clay is mocked or unconfigured its contacts are placeholders, so the
@@ -1046,6 +1051,12 @@ export async function enrichWithApollo(leadId: string) {
     return { ok: false as const, error: `Decision-maker contact already available — Apollo not needed.` };
   }
 
+  // Reserved only after every free precondition has passed, so a rejected
+  // request never consumes a slot.
+  const reservation = await reserveDailyCredit("APOLLO", { subjectId: leadId });
+  if (!reservation.allowed) return { ok: false as const, error: reservation.reason };
+  const reservationId = reservation.reservationId;
+
   const result = await apolloFindPeople({ companyName: lead.company!.name, domain: lead.company?.domain ?? undefined });
 
   const run = await prisma.enrichmentRun.create({
@@ -1061,9 +1072,11 @@ export async function enrichWithApollo(leadId: string) {
   });
 
   if (!result.ok) {
+    await settleCredit(reservationId, false);
     await prisma.discoveredLead.update({ where: { id: leadId }, data: { apolloStatus: "FAILED" } });
     return { ok: false as const, error: result.error, notConfigured: result.notConfigured };
   }
+  await settleCredit(reservationId, true);
 
   await saveEnrichedContacts(
     leadId,

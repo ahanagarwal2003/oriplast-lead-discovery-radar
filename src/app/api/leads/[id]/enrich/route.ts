@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { enrichWithClay, enrichWithApollo, enrichWithNimble } from "@/services/pipeline";
+import { requirePermission, actingUser } from "@/lib/session";
 
 // Enrichment always goes through here — an explicit user action per tool per
 // lead (the Enrichment Approval Queue's Approve button). Records the approval.
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  // This route both SPENDS credit and writes the ENRICH_APPROVE record that
+  // authorises the spend, so it must be restricted to the role allowed to
+  // approve it. Anything less lets a reader approve their own enrichment.
+  const denied = await requirePermission("enrichment:approve");
+  if (denied) return denied;
+
   const { id } = await params;
   const body = await req.json();
   const tool = body.tool as string;
@@ -14,7 +21,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   await prisma.approvalDecision.create({
-    data: { leadId: id, decision: "ENRICH_APPROVE", reason: `User approved ${tool} enrichment` },
+    data: { leadId: id, decision: "ENRICH_APPROVE", reason: `${await actingUser()} approved ${tool} enrichment` },
   });
 
   try {

@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { recordOutcome, isOutcomeStage } from "@/services/outcomes";
+import { requirePermission, actingUser } from "@/lib/session";
 
 // POST { stage, reason?, note?, orderValue?, grossMarginPct? }
 // Records one sales-outcome transition for a lead.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requirePermission("outcome:record");
+  if (denied) return denied;
+
   const { id } = await params;
   try {
     const body = await req.json();
@@ -19,7 +23,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       note: body.note ? String(body.note) : null,
       orderValue: typeof body.orderValue === "number" ? body.orderValue : null,
       grossMarginPct: typeof body.grossMarginPct === "number" ? body.grossMarginPct : null,
-      recordedBy: body.recordedBy ? String(body.recordedBy) : "USER",
+      recordedBy: await actingUser(),
     });
 
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });

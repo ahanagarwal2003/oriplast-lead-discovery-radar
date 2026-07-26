@@ -1205,3 +1205,71 @@ model LeadOutcome {
   @@index([stage])
   @@index([occurredAt])
 }
+
+/// Atomic credit reservation.
+///
+/// creditControl was check-then-act: it counted today's usage, compared it to
+/// the cap, and returned "allowed" — but nothing was written until the call
+/// completed. Two concurrent requests both read the same count and both
+/// proceeded, so a daily cap of 5 could spend 6 or more. A reservation is
+/// inserted BEFORE the external call under a unique constraint, so the counter
+/// moves at decision time rather than after the money is gone.
+model CreditReservation {
+  id        String    @id @default(cuid())
+  tool      String // ConnectorTool
+  action    String    @default("default")
+  /// The thing the credit is being spent on, so a reservation is traceable.
+  subjectId String?
+  /// YYYY-MM-DD, so the daily cap is a cheap indexed count.
+  usageDate String
+  /// Monotonic slot number within (tool, action, usageDate). The unique
+  /// constraint on it is what actually serialises concurrent reservations.
+  slot      Int
+  status    String    @default("RESERVED") // RESERVED | CONSUMED | RELEASED
+  createdAt DateTime  @default(now())
+  settledAt DateTime?
+
+  @@unique([tool, action, usageDate, slot])
+  @@index([tool, usageDate, status])
+  @@index([subjectId])
+}
+
+/// Advisory lock for scheduled runs.
+///
+/// The scheduler had no mutual exclusion: two overlapping cron ticks both saw
+/// the same campaign as due (lastRunAt is only written when a run finishes) and
+/// both started it, doubling Tavily spend. Acquiring a lock row under a unique
+/// constraint makes the second tick a no-op.
+model SchedulerLock {
+  /// Lock name, e.g. "cron:tick" or "campaign:<id>".
+  name       String   @id
+  holder     String
+  acquiredAt DateTime @default(now())
+  /// A crashed holder must not wedge the scheduler forever.
+  expiresAt  DateTime
+
+  @@index([expiresAt])
+}
+
+/// Application user with a role.
+///
+/// The app previously had no authentication at all: every API route and page
+/// was reachable by anyone who could open the port, including the routes that
+/// spend Clay/Apollo credit and the one that approves enrichment.
+model AppUser {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  /// ADMIN | REVIEWER | SALES_USER
+  role         String    @default("SALES_USER")
+  /// scrypt hash; never the password itself.
+  passwordHash String
+  /// Per-user salt, stored alongside the hash.
+  passwordSalt String
+  active       Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([role])
+}

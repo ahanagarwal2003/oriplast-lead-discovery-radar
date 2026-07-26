@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { PageTitle, SectionTitle, Table, Td } from "@/components/Table";
 import { KpiCard } from "@/components/KpiCard";
+import { authStatus } from "@/lib/auth";
+import { prisma as db } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -27,12 +29,37 @@ export default async function GovernancePage() {
     prisma.eventLead.count({ where: { consentStatus: "OPTED_OUT", followUpDate: { not: null } } }),
   ]);
 
+  // Access control is a governance fact, so it belongs on the audit page rather
+  // than being knowable only by reading the environment.
+  const auth = authStatus();
+  const userCount = await db.appUser.count({ where: { active: true } });
+  const adminCount = await db.appUser.count({ where: { active: true, role: "ADMIN" } });
+
   return (
     <div>
       <PageTitle
         title="Data & Consent Audit"
         subtitle="Provenance and consent across every ingestion path. Enforces the compliance rules: no opted-out outreach, no scraping of prohibited/authenticated sources, provenance recorded for imported records."
       />
+
+      <SectionTitle>Access control</SectionTitle>
+      <div className="mb-4 space-y-2">
+        <Check
+          label={auth.enabled ? "Authentication is enforced" : "Authentication is NOT enforced"}
+          ok={auth.enabled}
+          detail={auth.reason}
+        />
+        <Check
+          label="At least one active admin exists"
+          ok={adminCount > 0}
+          detail={`${userCount} active user(s), ${adminCount} admin(s)`}
+        />
+        <Check
+          label="Clay webhook signing secret is configured"
+          ok={Boolean(process.env.CLAY_WEBHOOK_SECRET)}
+          detail={process.env.CLAY_WEBHOOK_SECRET ? "Signed callbacks required" : "Callbacks are rejected until a secret is set"}
+        />
+      </div>
 
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
         <KpiCard label="Governance records" value={totalGov} />

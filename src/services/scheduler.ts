@@ -8,6 +8,7 @@
 import { prisma } from "@/lib/prisma";
 import { RECURRENCE_INTERVAL_DAYS, RECURRENCE_VALUES, type Recurrence } from "@/lib/constants";
 import { runCampaign } from "./pipeline";
+import { withLock } from "./creditReservation";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -58,7 +59,18 @@ export type ScheduledRunResult = {
 // Run every due campaign through runCampaign(). One failure never aborts the
 // batch. runCampaign already sets lastRunAt + recomputes CampaignMetric, so
 // there is no extra bookkeeping here.
-export async function runDueCampaigns(now: Date) {
+export async function runDueCampaigns(now: Date, holder = `tick-${now.toISOString()}`) {
+  // Mutual exclusion across overlapping ticks. `lastRunAt` is only written when
+  // a run FINISHES, so without this two ticks a minute apart both see the same
+  // campaign as due and both start it, doubling Tavily spend.
+  const result = await withLock("cron:tick", holder, () => runDueCampaignsUnlocked(now));
+  if (result === null) {
+    return { ok: true as const, ranAt: now.toISOString(), dueCount: 0, ranCount: 0, results: [], skipped: "Another scheduler tick is already running." };
+  }
+  return result;
+}
+
+async function runDueCampaignsUnlocked(now: Date) {
   const due = await dueCampaigns(now);
   const results: ScheduledRunResult[] = [];
   for (const c of due) {

@@ -10,13 +10,15 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "benchmark:build": "tsx scripts/build-benchmark.ts",
-    "eval:leads": "tsx scripts/eval-lead-quality.ts"
+    "eval:leads": "tsx scripts/eval-lead-quality.ts",
+    "build:ci": "next build --turbopack",
+    "verify": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",
     "@prisma/client": "^6.19.3",
     "exceljs": "^4.4.0",
-    "next": "15.5.20",
+    "next": "^15.5.22",
     "prisma": "^6.19.3",
     "react": "19.1.0",
     "react-dom": "19.1.0"
@@ -28,7 +30,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "15.5.20",
+    "eslint-config-next": "^15.5.22",
     "tailwindcss": "^4",
     "tsx": "^4.23.0",
     "typescript": "^5",

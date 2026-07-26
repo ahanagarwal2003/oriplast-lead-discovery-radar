@@ -5,6 +5,7 @@
 import { prisma } from "@/lib/prisma";
 import { getSettingInt } from "@/lib/settings";
 import type { ConnectorTool } from "@/lib/constants";
+import { reserveCredit, consumeReservation, releaseReservation, reservationUsage } from "./creditReservation";
 
 function startOfToday(): Date {
   const d = new Date();
@@ -54,13 +55,43 @@ export async function dailyLimit(tool: ConnectorTool): Promise<number | null> {
 
 export type GateResult = { allowed: true } | { allowed: false; reason: string };
 
+/**
+ * Reserve a daily credit atomically.
+ *
+ * Prefer this over checkDailyLimit for anything that spends money.
+ * checkDailyLimit is a read-only pre-flight check: it tells you whether a call
+ * would be allowed right now, but two callers can pass it simultaneously and
+ * both spend. Reservation makes the decision itself a write, so the cap holds
+ * under concurrency. Release the reservation if the call fails.
+ */
+export async function reserveDailyCredit(
+  tool: ConnectorTool,
+  opts?: { action?: string; subjectId?: string | null }
+): Promise<{ allowed: true; reservationId: string } | { allowed: false; reason: string }> {
+  const limit = await dailyLimit(tool);
+  if (limit === null) return { allowed: true, reservationId: "" }; // not daily-capped
+  const result = await reserveCredit({ tool, action: opts?.action, limit, subjectId: opts?.subjectId });
+  if (!result.ok) return { allowed: false, reason: result.error };
+  return { allowed: true, reservationId: result.reservationId };
+}
+
+export async function settleCredit(reservationId: string, spent: boolean): Promise<void> {
+  if (!reservationId) return;
+  if (spent) await consumeReservation(reservationId);
+  else await releaseReservation(reservationId);
+}
+
 export async function checkDailyLimit(tool: ConnectorTool, opts?: { excludeActions?: string[] }): Promise<GateResult> {
   const limit = await dailyLimit(tool);
   if (limit === null) return { allowed: true };
   if (limit <= 0) {
     return { allowed: false, reason: `${tool} daily limit is 0 (manual-only). Raise it in Settings to enable.` };
   }
-  const used = await usedToday(tool, opts?.excludeActions);
+  // Count reservations as well as completed calls: an in-flight reservation is
+  // committed spend that has not landed in ConnectorLog yet, and ignoring it
+  // would let this check wave through a call the cap has already allocated.
+  const [logged, reserved] = await Promise.all([usedToday(tool, opts?.excludeActions), reservationUsage(tool)]);
+  const used = Math.max(logged, reserved);
   if (used >= limit) {
     return { allowed: false, reason: `${tool} daily limit reached (${used}/${limit}). Try again tomorrow or raise the limit in Settings.` };
   }
