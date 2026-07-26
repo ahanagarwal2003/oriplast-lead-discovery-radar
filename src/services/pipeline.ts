@@ -23,6 +23,20 @@ import { findDuplicates, highestRisk, normalizeDomain } from "./deduplication";
 import { findAccountDuplicate } from "./directoryImport";
 import { generateMessage } from "./messageGeneration";
 import { pickVariantsForRun, substituteRunTimePlaceholders } from "./queryVariants";
+import { verifyCandidate, constructSalesRoute } from "./verificationFunnel";
+
+/** Stage-C route type → the existing RouteToMarket vocabulary the UI renders. */
+const ROUTE_TYPE_TO_MARKET: Record<string, string> = {
+  DIRECT_BID: "DIRECT",
+  VENDOR_REGISTRATION: "DIRECT",
+  VIA_SUCCESSFUL_BIDDER: "EPC_PARTNER",
+  CONSULTANT_SPECIFICATION: "CONSULTANT_SPEC",
+  DEALER_APPOINTMENT: "DEALER",
+  IMPORTER_TRIAL: "EXPORT_PARTNER",
+  PROJECT_QUOTATION: "DIRECT",
+  TECHNICAL_MEETING: "EPC_PARTNER",
+  NONE: "UNKNOWN",
+};
 
 /** The v3 columns written alongside every LeadScore row. Centralised so the
  *  discovery path and the re-score path can never drift apart. */
@@ -465,10 +479,11 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
   const score = scoreLeadV2(scoreInputs);
   const banding = bandForScore(score.total, scoreInputs);
 
-  // v3 decides the lead's class and priority. The v2 breakdown above is still
-  // computed because LeadScore's legacy columns and the existing dashboards read
-  // it, but it no longer determines anything.
-  const v3 = scoreLead(
+  // ---- Stage B: evidence verification.
+  // Only for candidates that could plausibly reach Tier A/B — verification
+  // spends Tavily credits, so a weak candidate is not worth confirming. The
+  // provisional score below is computed from the discovery evidence alone.
+  const provisional = scoreLead(
     inputsFromAnalysis(reviewedAnalysis, {
       engineType,
       leadType: campaign.leadType,
@@ -481,6 +496,80 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
       pageText: fullText,
     })
   );
+
+  const worthVerifying =
+    provisional.leadClass !== "REJECTED" &&
+    provisional.uncappedPriority >= 45 &&
+    reviewedAnalysis.productOpportunities.length > 0;
+
+  const verification2 = worthVerifying
+    ? await verifyCandidate({
+        campaignId: campaign.id,
+        engineType,
+        entityName: companyName,
+        leadType: campaign.leadType,
+        discoveryUrl: raw.url,
+      })
+    : { ran: false, skippedReason: `Provisional priority ${provisional.uncappedPriority} — not worth verification credits.`, findings: [], officialSource: null, hasOfficialConfirmation: false, verifiedDomain: null, independentDomains: [], queriesRun: 0, notes: [] };
+
+  // ---- Stage C: sales-route construction.
+  const isTender = reviewedAnalysis.evidenceSignals.some((s) => ["PROCUREMENT_NOTICE", "VENDOR_REGISTRATION"].includes(s.signalType));
+  const salesRoute = constructSalesRoute({
+    engineType,
+    entityName: companyName,
+    officialPortalUrl: verification2.officialSource?.url ?? (sourceTierForUrl(raw.url).tier === 1 ? raw.url : null),
+    chain: reviewedAnalysis.decisionChain,
+    hasVerifiedContact: Boolean(email || phone),
+    accountType: reviewedAnalysis.accountProfile?.accountType ?? null,
+    leadType: campaign.leadType,
+    isTenderOpportunity: isTender,
+    deadline: reviewedAnalysis.procurementWindow.endEstimate,
+  });
+
+  // Re-score with what Stage B and Stage C established. Official-source recovery
+  // and a constructed route both change the answer, so the score must reflect
+  // them rather than the discovery snapshot.
+  const v3 = scoreLead({
+    ...inputsFromAnalysis(reviewedAnalysis, {
+      engineType,
+      leadType: campaign.leadType,
+      geography: geoGuess,
+      url: raw.url,
+      companyName,
+      hasEmail: Boolean(email),
+      hasPhone: Boolean(phone),
+      duplicateConfidence: duplicateRisk,
+      pageText: fullText,
+      verifiedOfficialDomain: Boolean(verification2.verifiedDomain),
+    }),
+    route: {
+      officialPortalUrl: salesRoute.portalUrl,
+      namedPerson: reviewedAnalysis.decisionChain.find((m) => m.personName)?.personName ?? null,
+      verifiedContact: Boolean(email || phone),
+      epcOrContractorRoute: salesRoute.type === "VIA_SUCCESSFUL_BIDDER" ? salesRoute.approachEntity : null,
+      enquiryRoute: reviewedAnalysis.companyProfile.likelyDomain,
+      registrationPath: salesRoute.type === "VENDOR_REGISTRATION" ? salesRoute.action : null,
+    },
+    action: {
+      text: salesRoute.action,
+      isEntitySpecific: salesRoute.type !== "NONE",
+      owner: null,
+      channel: salesRoute.type,
+      dueDate: reviewedAnalysis.procurementWindow.endEstimate,
+      requiredDocuments: salesRoute.requiredDocuments,
+    },
+    evidence: {
+      ...inputsFromAnalysis(reviewedAnalysis, {
+        engineType,
+        leadType: campaign.leadType,
+        url: raw.url,
+        companyName,
+        hasEmail: Boolean(email),
+        hasPhone: Boolean(phone),
+      }).evidence,
+      hasOfficialConfirmation: verification2.hasOfficialConfirmation,
+    },
+  });
 
   // Apply the review verdicts on top: DEMOTE caps the band below Hot; REJECT
   // forces the lead to REJECTED (like a verification reject).
@@ -596,13 +685,33 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
       priorityBand: band,
       ...v3LeadColumns(v3),
       duplicateConfidence: duplicateRisk,
-      rawData: JSON.stringify({ rawResultId, verification, hotGateDemotions: banding.demotions, reviewReasons: review.reasons, reviewReject: review.reject, reviewDemote: review.demote, scoreRationale: score.rationale }),
+      rawData: JSON.stringify({
+        rawResultId,
+        verification,
+        hotGateDemotions: banding.demotions,
+        reviewReasons: review.reasons,
+        reviewReject: review.reject,
+        reviewDemote: review.demote,
+        scoreRationale: score.rationale,
+        // Research trace: what Stage B searched, what it found, what it cost.
+        stageB: {
+          ran: verification2.ran,
+          skippedReason: verification2.skippedReason ?? null,
+          queriesRun: verification2.queriesRun,
+          officialSource: verification2.officialSource?.url ?? null,
+          independentDomains: verification2.independentDomains,
+          notes: verification2.notes,
+          findings: verification2.findings.map((f) => ({ query: f.query, url: f.url, role: f.role, tier: f.tier })),
+        },
+        stageC: salesRoute,
+      }),
       nextAction:
         verification.verdict === "REJECT"
           ? "Rejected at verification"
           : review.reject
             ? "Rejected at quality-review audit"
-            : reviewedAnalysis.nextAction,
+            : salesRoute.action,
+      routeToMarket: ROUTE_TYPE_TO_MARKET[salesRoute.type] ?? reviewedAnalysis.routeToMarket,
     },
   });
 

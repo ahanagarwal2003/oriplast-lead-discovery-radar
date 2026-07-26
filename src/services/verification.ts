@@ -2,6 +2,7 @@
 // consume enrichment credits. Pure logic, no API calls.
 
 import { engineConfig } from "@/lib/engines";
+import { matchesCompetitorTerms, matchesHighIntent, signalPack } from "@/lib/signalPacks";
 
 // ------------------------------------------------------- Prequalification
 // Free rule-based filter applied to every raw search result BEFORE any credit
@@ -66,6 +67,18 @@ export function prequalifyResult(input: {
     return { disposition: "REJECTED", reasons: ["Engine disqualifier keyword matched"] };
   }
 
+  // Engine-specific filtering from the signal pack, rather than one generic
+  // keyword list shared by all nine engines.
+  const pack = signalPack(input.engineType);
+  const competitor = matchesCompetitorTerms(input.engineType, text);
+  if (competitor) {
+    return { disposition: "REJECTED", reasons: [`Reads as a competitor/manufacturer for ${pack.engine} ("${competitor}") — sells rather than buys`] };
+  }
+  const packNegative = pack.negativeTerms.find((t) => text.includes(t.toLowerCase()));
+  if (packNegative) {
+    return { disposition: "RESEARCH_RESULT", reasons: [`${pack.engine} negative term matched ("${packNegative}") — stored for research, not lead creation`] };
+  }
+
   const isStale = mentionsStaleCompletion(text);
   const isFresh = mentionsFreshSignal(text);
   if (isStale && !isFresh) {
@@ -84,6 +97,8 @@ export function prequalifyResult(input: {
 
   const reasons = ["Demand keywords matched"];
   if (isDirectory) reasons.push("Directory source — treat evidence as Tier 4");
+  const intent = matchesHighIntent(input.engineType, text);
+  if (intent.length) reasons.push(`High-intent phrase(s): ${intent.slice(0, 3).join("; ")}`);
   return { disposition: "PREQUALIFIED", reasons };
 }
 

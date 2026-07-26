@@ -1,0 +1,496 @@
+// Signal packs — the engine-specific domain knowledge that discovery, filtering
+// and verification all read from.
+//
+// v2 gave every engine the same handful of demand keywords and a one-paragraph
+// briefing, so nine engines searched nine slightly different ways for the same
+// generic thing. A pack states what the product actually is, what a real buying
+// signal for it looks like, what must never be mistaken for one, and what
+// evidence a Tier-A claim requires. The prompt is explicit that one generic
+// prompt must not be copied across all engines.
+
+import type { LeadEngineType, SourceRole } from "./constants";
+
+export interface SignalPack {
+  engine: LeadEngineType;
+
+  /** What the product is called, including trade and tender vocabulary. */
+  productAliases: string[];
+  /** Names used outside India — export search misses buyers without these. */
+  internationalTerms: string[];
+  applications: string[];
+  /** Standards, classes and pressure ratings that appear in a real BOQ. */
+  standards: string[];
+
+  buyerPersonas: string[];
+  targetSectors: string[];
+
+  /** Phrases that indicate someone is buying NOW, not merely in the market. */
+  highIntentPhrases: string[];
+  /** Phrases that locate the opportunity in its procurement lifecycle. */
+  stagePhrases: string[];
+  /** Suppress catalogues, jobs, training, old PDFs and educational content. */
+  negativeTerms: string[];
+  /** Language identifying a manufacturer/competitor rather than a buyer. */
+  competitorTerms: string[];
+
+  geographyRules: { priority: string[]; excluded: string[]; note: string };
+  /** Typical deal size, to sanity-check an opportunity estimate. */
+  typicalValue: { band: string; note: string };
+
+  /** Source roles that can carry a Tier-A claim for THIS engine. */
+  validSourceRoles: SourceRole[];
+  /** What must be true before a lead from this engine can be Tier A. */
+  evidenceRequirements: string[];
+
+  /** Stage-B follow-up searches, run per candidate. {entity} is substituted. */
+  verificationQueries: string[];
+  contactPersonas: string[];
+  /** The shortest realistic paths to revenue, best first. */
+  salesPlaybook: string[];
+}
+
+// Shared vocabulary. Repeating these per pack would guarantee they drift.
+const GENERIC_NEGATIVES = [
+  "job", "vacancy", "recruitment", "salary", "internship", "course", "training",
+  "wikipedia", "definition", "what is", "how to", "tutorial", "price list",
+  "buy online", "for sale", "wholesale price", "b2b marketplace",
+];
+
+const GENERIC_COMPETITORS = [
+  "we manufacture", "our manufacturing facility", "manufacturer & exporter",
+  "leading manufacturer", "pipe manufacturing company", "our factory produces",
+];
+
+const INDIAN_COMPETITOR_BRANDS = [
+  "supreme", "astral", "finolex", "prince", "ashirvad", "captain", "kisan",
+  "jain irrigation", "dutron", "ori-plast",
+];
+
+const TENDER_STAGE_PHRASES = [
+  "notice inviting tender", "NIT", "bid submission", "pre-bid meeting", "corrigendum",
+  "technical bid", "financial bid", "EMD", "earnest money", "approved make",
+  "letter of award", "work order", "LOA issued",
+];
+
+export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
+  PVCO: {
+    engine: "PVCO",
+    productAliases: ["PVC-O", "PVCO", "O-PVC", "oriented PVC", "molecularly oriented PVC", "bi-axially oriented PVC"],
+    internationalTerms: ["PVC-O pipe", "Molecor", "TOM pipe", "oriented PVC pressure pipe"],
+    applications: [
+      "bulk water transmission", "raw water rising main", "clear water rising main",
+      "pumping main", "irrigation modernisation", "smart city water", "WTP inlet/outlet",
+      "distribution network", "pipeline replacement",
+    ],
+    standards: ["ISO 16422", "IS 16647", "PN 12.5", "PN 16", "PN 20", "DN 110-630", "AWWA C909"],
+    buyerPersonas: ["PHE/PHED engineer", "water board executive engineer", "irrigation department", "water EPC contractor", "design consultant"],
+    targetSectors: ["municipal water supply", "rural water supply", "irrigation", "industrial water", "smart cities"],
+    highIntentPhrases: [
+      "notice inviting tender water supply", "supply of PVC-O pipes", "pumping main tender",
+      "rising main procurement", "approved make PVC-O", "material substitution approval",
+      "DPR approved water supply", "BOQ pressure pipe", "AMRUT 2.0 package", "Jal Jeevan Mission package",
+    ],
+    stagePhrases: [...TENDER_STAGE_PHRASES, "DPR sanctioned", "administrative approval", "consultant appointed", "EPC awarded"],
+    negativeTerms: [...GENERIC_NEGATIVES, "presentation", "seminar", "webinar", "case study", "brochure", "market report"],
+    competitorTerms: [...GENERIC_COMPETITORS, "molecor", "PVC-O manufacturer"],
+    geographyRules: {
+      priority: ["Odisha", "West Bengal", "Bihar", "Jharkhand", "Uttar Pradesh", "Madhya Pradesh", "Rajasthan", "Andhra Pradesh", "Telangana"],
+      excluded: [],
+      note: "Large-diameter pressure pipe is freight-sensitive; prioritise states within economic road distance of the plant.",
+    },
+    typicalValue: { band: "HIGH", note: "Pipeline packages usually run to crores; a sub-lakh value suggests a small repair order, not a main." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    evidenceRequirements: [
+      "An official NIT, BOQ or DPR naming pressure pipe, with diameter or pressure class.",
+      "A future bid deadline or a verified extension.",
+      "A named authority, EPC or consultant to approach.",
+      "Where the spec names a competing material (DI/HDPE), the specification stage must still be influenceable.",
+    ],
+    verificationQueries: [
+      "{entity} notice inviting tender water supply pipe BOQ",
+      "{entity} approved make list pressure pipe",
+      "{entity} DPR water supply scheme consultant",
+      "{entity} EPC contractor awarded water pipeline",
+    ],
+    contactPersonas: ["Executive Engineer", "Superintending Engineer", "Procurement Head", "Design Consultant"],
+    salesPlaybook: [
+      "Direct bid where Ori-Plast meets the approved-make and turnover criteria.",
+      "Approved-vendor registration ahead of the next package when this one is closed.",
+      "Supply through the successful bidder once the LOA is public.",
+      "Specification conversion via the consultant at pre-BOQ/design stage — the highest-leverage play for PVC-O.",
+    ],
+  },
+
+  SIPHONIC_DRAINAGE: {
+    engine: "SIPHONIC_DRAINAGE",
+    productAliases: ["siphonic roof drainage", "siphonic rainwater system", "UV drainage", "syphonic drainage", "HDPE downpipe"],
+    internationalTerms: ["siphonic roof drainage", "UV system", "Geberit Pluvia", "Fullflow", "vacuum roof drainage"],
+    applications: ["warehouse roof", "logistics park", "PEB shed", "data centre", "mall", "airport terminal", "stadium", "factory shed", "hangar"],
+    standards: ["EN 12056-3", "BS 8490", "ASPE 45", "IS 15797"],
+    buyerPersonas: ["MEP consultant", "drainage consultant", "roofing contractor", "PEB manufacturer", "warehouse developer", "plumbing contractor"],
+    targetSectors: ["logistics and warehousing", "industrial", "data centres", "retail", "aviation", "sports infrastructure"],
+    highIntentPhrases: [
+      "roof drainage package tender", "rainwater disposal system design", "siphonic system specification",
+      "MEP package tender warehouse", "roofing package awarded", "drainage consultant appointed",
+      "roof waterlogging retrofit", "lakh sq ft warehouse construction",
+    ],
+    stagePhrases: ["design stage", "specification stage", "roofing underway", "envelope package", "MEP tendering", "structure complete"],
+    negativeTerms: [...GENERIC_NEGATIVES, "gutter cleaning", "residential downpipe", "home improvement", "roof repair service"],
+    competitorTerms: [...GENERIC_COMPETITORS, "geberit", "fullflow", "capcon", "siphonic system manufacturer"],
+    geographyRules: {
+      priority: ["West Bengal", "Odisha", "Assam", "Maharashtra", "Gujarat", "Tamil Nadu", "Karnataka"],
+      excluded: [],
+      note: "Value concentrates where large roof area meets high rainfall; low-rainfall zones rarely justify siphonic over gravity.",
+    },
+    typicalValue: { band: "MEDIUM", note: "Scales with roof area. Below roughly 5,000 sqm the economics usually favour a gravity system." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    evidenceRequirements: [
+      "A specific project with a stated or inferable roof area, not merely a large building.",
+      "Roof or drainage relevance — a roofing/MEP/envelope package, not just 'construction underway'.",
+      "A stage where the system can still be specified: design, specification or pre-MEP-tender.",
+      "A route to the specifier — MEP/drainage consultant, PEB erector or roofing contractor.",
+    ],
+    verificationQueries: [
+      "{entity} MEP consultant appointed drainage",
+      "{entity} roofing package contractor awarded",
+      "{entity} warehouse roof area sq ft specification",
+      "{entity} rainwater drainage system tender",
+    ],
+    contactPersonas: ["MEP Consultant", "Project Manager", "Roofing Contractor", "Procurement Manager"],
+    salesPlaybook: [
+      "Technical presentation to the drainage/MEP consultant to get siphonic written into the spec.",
+      "Approach the PEB erector or roofing contractor holding the envelope package.",
+      "Design-assist offer to the developer: free hydraulic calculation for the roof layout.",
+      "Retrofit pitch where an existing roof floods — the fastest cycle of the four.",
+    ],
+  },
+
+  EXPORT_BUYER: {
+    engine: "EXPORT_BUYER",
+    productAliases: ["PVC pipes", "CPVC pipes", "uPVC fittings", "HDPE pipes", "SWR", "solvent cement", "water tank", "suction hose"],
+    internationalTerms: ["PPR pipe", "plumbing materials", "sanitary ware", "building materials importer", "pipe fittings distributor", "waterworks supplies"],
+    applications: ["plumbing", "drainage", "water supply", "irrigation", "borewell", "housing projects"],
+    standards: ["ISO 15877", "ISO 4422", "ASTM D2846", "BS 3505", "SASO", "ESMA", "KEBS", "SONCAP", "BSTI"],
+    buyerPersonas: ["importer", "distributor", "wholesaler", "project supplier", "private-label buyer", "MEP contractor"],
+    targetSectors: ["building materials trade", "plumbing wholesale", "construction contracting", "government housing"],
+    highIntentPhrases: [
+      "import shipment pipe fittings", "seeking supplier CPVC", "distributor wanted",
+      "new warehouse opening", "tender housing project pipes", "private label manufacturer wanted",
+      "OEM supplier required", "expanding product range plumbing",
+    ],
+    stagePhrases: ["shipment recorded", "container arrived", "supplier evaluation", "sample requested", "LC opened"],
+    negativeTerms: [...GENERIC_NEGATIVES, "alibaba", "made-in-china", "trade fair listing", "company directory"],
+    competitorTerms: [...GENERIC_COMPETITORS, "local pipe manufacturer", "our production plant", "we produce pipes"],
+    geographyRules: {
+      priority: [
+        "Bangladesh", "Nepal", "Bhutan", "Sri Lanka", "UAE", "Saudi Arabia", "Oman", "Qatar", "Bahrain", "Kuwait",
+        "Kenya", "Tanzania", "Ghana", "Nigeria", "Uganda", "Ethiopia", "Rwanda", "Mozambique", "Maldives", "Mauritius",
+      ],
+      excluded: ["China", "Vietnam", "Thailand"],
+      note: "Excluded markets are net exporters of the same categories; they compete rather than buy.",
+    },
+    typicalValue: { band: "MEDIUM", note: "Judge by container volume and reorder frequency, not by a one-off shipment." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "AGGREGATOR"],
+    evidenceRequirements: [
+      "A DATED import or shipment record, or an explicit sourcing request. An undated trade-data profile is not a trigger.",
+      "The buyer's status distinguished: confirmed recent importer / historic importer / distributor with unverified imports / stockist / project supplier.",
+      "Product overlap with an Ori-Plast category, not just 'building materials'.",
+      "A procurement contact or a named import/purchase role.",
+    ],
+    verificationQueries: [
+      "{entity} import shipment records pipes fittings",
+      "{entity} official website contact procurement",
+      "{entity} distributor brands carried plumbing",
+      "{entity} tender project supply pipes",
+    ],
+    contactPersonas: ["Import Manager", "Purchase Manager", "Managing Director", "Category Head"],
+    salesPlaybook: [
+      "Private-label / OEM trial order where the buyer already imports the category.",
+      "Distributor appointment for a market with a supply gap.",
+      "Project supply through a named housing or infrastructure contract.",
+      "Sample shipment plus certification pack where a local standard gates entry.",
+    ],
+  },
+
+  DOMESTIC_PROJECT: {
+    engine: "DOMESTIC_PROJECT",
+    productAliases: ["CPVC pipes", "uPVC pipes", "SWR drainage", "HDPE pipes", "water tank", "PTMT fittings"],
+    internationalTerms: [],
+    applications: ["plumbing", "drainage", "water supply", "firefighting riser", "sewerage", "rainwater"],
+    standards: ["IS 15778", "IS 13592", "IS 4985", "IS 12818", "NBC 2016"],
+    buyerPersonas: ["developer", "main contractor", "MEP contractor", "plumbing contractor", "project procurement manager", "MEP consultant"],
+    targetSectors: ["residential township", "commercial", "hospital", "hotel", "industrial plant", "warehouse", "campus", "data centre"],
+    highIntentPhrases: [
+      "MEP package tender", "plumbing package awarded", "procurement plumbing materials",
+      "contractor appointed project", "construction underway", "capacity expansion approved",
+    ],
+    stagePhrases: ["foundation complete", "superstructure", "finishing stage", "MEP tendering", "handover", "commissioning"],
+    negativeTerms: [...GENERIC_NEGATIVES, "property listing", "flats for sale", "real estate investment", "home loan"],
+    competitorTerms: GENERIC_COMPETITORS,
+    geographyRules: {
+      priority: ["West Bengal", "Odisha", "Assam", "Jharkhand", "Bihar", "Chhattisgarh"],
+      excluded: [],
+      note: "Project supply is service-intensive; prioritise states where a sales engineer can attend site.",
+    },
+    typicalValue: { band: "MEDIUM", note: "Only the plumbing/drainage package is addressable — never the total project value." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    evidenceRequirements: [
+      "A specific named project with an owner or developer.",
+      "Plumbing/drainage scope identified separately from total project value.",
+      "A stage where the package has not yet been placed.",
+      "A route: the developer, the main contractor, the MEP contractor or the consultant.",
+    ],
+    verificationQueries: [
+      "{entity} MEP contractor appointed plumbing package",
+      "{entity} project procurement tender materials",
+      "{entity} construction progress stage {year}",
+      "{entity} consultant architect appointed",
+    ],
+    contactPersonas: ["Procurement Manager", "Project Manager", "MEP Engineer", "Purchase Head"],
+    salesPlaybook: [
+      "Quote the MEP/plumbing contractor once the package is awarded.",
+      "Get specified with the consultant before the BOQ is frozen.",
+      "Approach the developer's procurement cell for a multi-project rate contract.",
+      "Appoint or route through the local dealer already serving the site.",
+    ],
+  },
+
+  RECURRING_ACCOUNT: {
+    engine: "RECURRING_ACCOUNT",
+    productAliases: ["PVC pipes", "CPVC pipes", "SWR", "HDPE", "borewell casing", "solvent cement", "tanks"],
+    internationalTerms: [],
+    applications: ["plumbing trade", "irrigation trade", "borewell", "building materials retail", "facility maintenance"],
+    standards: ["IS 15778", "IS 4985", "IS 12818"],
+    buyerPersonas: ["dealer", "distributor", "stockist", "wholesaler", "plumbing contractor", "facility manager"],
+    targetSectors: ["building material trade", "plumbing trade", "irrigation trade", "facility management"],
+    highIntentPhrases: [
+      "dealership enquiry", "distributor wanted", "new branch opened", "expanding product range",
+      "supplier change", "annual maintenance contract awarded", "stock shortage",
+    ],
+    stagePhrases: ["new showroom", "warehouse opened", "appointed distributor", "hiring purchase manager"],
+    negativeTerms: [...GENERIC_NEGATIVES, "franchise investment", "business opportunity blog"],
+    competitorTerms: GENERIC_COMPETITORS,
+    geographyRules: {
+      priority: ["West Bengal", "Assam", "Odisha", "Bihar", "Jharkhand", "Tripura", "Meghalaya"],
+      excluded: [],
+      note: "Channel appointment needs a servicing depot within reach; the Northeast is under-served and strategically open.",
+    },
+    typicalValue: { band: "MEDIUM", note: "Judge on monthly offtake potential and repeat rate, not on a single order." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
+    evidenceRequirements: [
+      "A CHANGE, not merely existence: new branch, new category, supplier search, or a won contract.",
+      "Evidence the account moves relevant volume — brands carried, project list or depot footprint.",
+      "A named owner or purchase contact.",
+      "A product catalogue alone proves account fit only, never current intent.",
+    ],
+    verificationQueries: [
+      "{entity} new branch warehouse opened {year}",
+      "{entity} brands distributor dealership pipes",
+      "{entity} contract awarded plumbing project",
+      "{entity} owner proprietor contact",
+    ],
+    contactPersonas: ["Proprietor", "Managing Director", "Purchase Manager", "Branch Head"],
+    salesPlaybook: [
+      "Dealer/distributor appointment where the territory is open.",
+      "Brand-conversion pitch where a competitor's brand is carried and margins are thin.",
+      "Rate contract for a contractor with a visible project pipeline.",
+      "Trial consignment against a named upcoming project.",
+    ],
+  },
+
+  TANKS: {
+    engine: "TANKS",
+    productAliases: ["water storage tank", "overhead tank", "underground tank", "loft tank", "sintex-type tank", "roto-moulded tank"],
+    internationalTerms: ["water storage tank", "PE water tank"],
+    applications: ["building water storage", "firefighting reserve", "industrial process water", "rural water scheme", "farm storage"],
+    standards: ["IS 12701", "IS 12818"],
+    buyerPersonas: ["developer", "plumbing contractor", "facility manager", "tank dealer", "institution procurement"],
+    targetSectors: ["residential", "hospital", "hostel", "school", "factory", "housing society", "rural water"],
+    highIntentPhrases: [
+      "water storage tank procurement", "tank replacement tender", "handover commissioning water storage",
+      "hostel block water tank", "society tank replacement",
+    ],
+    stagePhrases: ["commissioning", "occupancy", "handover", "finishing stage", "plumbing installation"],
+    negativeTerms: [...GENERIC_NEGATIVES, "aquarium", "septic tank cleaning", "fuel tank", "water tanker service"],
+    competitorTerms: [...GENERIC_COMPETITORS, "sintex", "vectus", "plasto"],
+    geographyRules: {
+      priority: ["Odisha", "West Bengal", "Assam", "Bihar", "Jharkhand"],
+      excluded: [],
+      note: "Tanks are bulky and low-value-density; freight economics limit the serviceable radius sharply.",
+    },
+    typicalValue: { band: "LOW", note: "Individual orders are small; the value is in institutional volume or dealer offtake." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
+    evidenceRequirements: [
+      "A building at commissioning/occupancy stage, or a stated replacement requirement.",
+      "Capacity or unit count, so the order size is real rather than assumed.",
+      "A procurement or plumbing-contractor route.",
+    ],
+    verificationQueries: [
+      "{entity} water storage tank requirement capacity",
+      "{entity} building handover occupancy {year}",
+      "{entity} plumbing contractor appointed",
+    ],
+    contactPersonas: ["Purchase Manager", "Facility Manager", "Plumbing Contractor", "Society Secretary"],
+    salesPlaybook: [
+      "Quote the plumbing contractor at commissioning stage, when tanks are actually bought.",
+      "Institutional rate contract for a campus or hospital group.",
+      "Dealer appointment where tank brands are already stocked.",
+      "Replacement pitch to societies with visibly ageing tanks.",
+    ],
+  },
+
+  SUCTION_HOSE: {
+    engine: "SUCTION_HOSE",
+    productAliases: ["suction hose", "delivery hose", "PVC suction hose", "spiral hose", "layflat hose", "garden hose"],
+    internationalTerms: ["PVC suction hose", "layflat discharge hose", "agricultural hose"],
+    applications: ["pump suction", "dewatering", "irrigation", "aquaculture", "tank cleaning", "quarry dewatering"],
+    standards: ["IS 7654", "IS 12585"],
+    buyerPersonas: ["pump dealer", "irrigation dealer", "pump OEM", "dewatering contractor", "aquaculture farm", "equipment rental"],
+    targetSectors: ["agriculture", "pumps and motors", "mining and quarrying", "fisheries", "construction dewatering", "municipal"],
+    highIntentPhrases: [
+      "pump dealership opened", "dewatering contract awarded", "hose procurement tender",
+      "aquaculture farm expansion", "irrigation scheme pumps supplied", "pump rental fleet",
+    ],
+    stagePhrases: ["dealership appointed", "contract awarded", "season starting", "fleet expansion"],
+    negativeTerms: [...GENERIC_NEGATIVES, "vacuum cleaner hose", "fire hose reel", "medical suction", "car wash"],
+    competitorTerms: GENERIC_COMPETITORS,
+    geographyRules: {
+      priority: ["Assam", "Bihar", "West Bengal", "Odisha", "Uttar Pradesh", "Andhra Pradesh"],
+      excluded: [],
+      note: "Demand tracks irrigation intensity and pump density; it is strongly seasonal.",
+    },
+    typicalValue: { band: "LOW", note: "Low unit value; qualify on monthly coil volume and repeat purchase, not a single order." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
+    evidenceRequirements: [
+      "A recurring consumption pattern or a specific contract, not just 'sells pumps'.",
+      "Sizes and monthly volume indicated.",
+      "An owner or purchase contact.",
+    ],
+    verificationQueries: [
+      "{entity} pump dealer hose brands stocked",
+      "{entity} dewatering contract awarded {year}",
+      "{entity} aquaculture irrigation expansion",
+    ],
+    contactPersonas: ["Proprietor", "Purchase Manager", "Operations Head"],
+    salesPlaybook: [
+      "Stock-and-sell appointment with a pump or irrigation dealer.",
+      "OEM supply into a pump manufacturer's packaged offering.",
+      "Direct supply to a dewatering or aquaculture operator with a live contract.",
+      "Seasonal pre-stocking offer ahead of the irrigation cycle.",
+    ],
+  },
+
+  HYDROPONICS: {
+    engine: "HYDROPONICS",
+    productAliases: ["NFT channel", "hydroponic growing channel", "gully", "grow pipe", "PVC hydroponic channel"],
+    internationalTerms: ["NFT gully", "hydroponic channel", "growing gutter"],
+    applications: ["NFT systems", "DWC", "vertical farming", "polyhouse", "greenhouse", "nursery"],
+    standards: ["food-grade PVC", "IS 4985"],
+    buyerPersonas: ["hydroponic farm owner", "greenhouse integrator", "protected-cultivation contractor", "agri-tech company", "agricultural university"],
+    targetSectors: ["commercial hydroponics", "protected cultivation", "agri-tech", "institutional research"],
+    highIntentPhrases: [
+      "hydroponic farm setup", "polyhouse project subsidy approved", "NFT system installation",
+      "greenhouse expansion funding", "turnkey hydroponic contract",
+    ],
+    stagePhrases: ["subsidy sanctioned", "construction started", "commissioning", "expansion announced"],
+    negativeTerms: [...GENERIC_NEGATIVES, "home hydroponics kit", "hobby", "diy", "grow light review"],
+    competitorTerms: GENERIC_COMPETITORS,
+    geographyRules: {
+      priority: ["West Bengal", "Maharashtra", "Karnataka", "Telangana", "UAE", "Qatar"],
+      excluded: [],
+      note: "Commercial-scale protected cultivation clusters near metros and in Gulf controlled-environment agriculture.",
+    },
+    typicalValue: { band: "LOW", note: "Channel quantity scales with farm area; below ~1,000 sqm the order rarely justifies a direct sale." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    evidenceRequirements: [
+      "A commercial-scale farm or integrator, not a hobby installation.",
+      "Farm area, channel count or planned capacity stated.",
+      "A build or expansion actually underway.",
+    ],
+    verificationQueries: [
+      "{entity} hydroponic farm area capacity expansion",
+      "{entity} polyhouse greenhouse subsidy project",
+      "{entity} system integrator turnkey contract",
+    ],
+    contactPersonas: ["Founder", "Farm Manager", "Project Head", "Agronomist"],
+    salesPlaybook: [
+      "Direct channel supply to a farm under construction.",
+      "Supply agreement with the turnkey integrator building several farms.",
+      "Sample and trial section for an institutional demonstration project.",
+    ],
+  },
+
+  PLANT_GUARD: {
+    engine: "PLANT_GUARD",
+    productAliases: ["tree guard", "plant guard", "sapling guard", "tree shelter", "sapling protector"],
+    internationalTerms: ["tree shelter", "tree guard", "sapling protector"],
+    applications: ["tea replantation", "afforestation", "highway landscaping", "orchard", "greenbelt", "CSR plantation"],
+    standards: [],
+    buyerPersonas: ["tea estate manager", "plantation company", "nursery", "landscaping contractor", "forest department", "CSR programme manager"],
+    targetSectors: ["tea", "rubber", "coffee", "forestry", "highway landscaping", "solar park landscaping", "municipal plantation"],
+    highIntentPhrases: [
+      "replantation programme", "sapling procurement tender", "plantation drive lakh saplings",
+      "afforestation project awarded", "greenbelt development contract", "brush cutter weed management",
+    ],
+    stagePhrases: ["planting season", "tender floated", "sanctioned", "drive announced"],
+    negativeTerms: [...GENERIC_NEGATIVES, "garden decor", "houseplant", "bonsai", "seed sale"],
+    competitorTerms: GENERIC_COMPETITORS,
+    geographyRules: {
+      priority: ["Assam", "West Bengal", "Tripura", "Kerala", "Karnataka", "Tamil Nadu"],
+      excluded: [],
+      note: "Follows the tea and rubber belts plus state afforestation programmes; strongly seasonal around planting windows.",
+    },
+    typicalValue: { band: "MEDIUM", note: "Value is in sapling count. Estate-wide rollouts reach hundreds of thousands of units." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    evidenceRequirements: [
+      "An actual planting or replanting programme with a stated area or sapling count.",
+      "A planting season or tender date, since demand is seasonal.",
+      "An estate, department or contractor to approach.",
+    ],
+    verificationQueries: [
+      "{entity} replantation sapling procurement {year}",
+      "{entity} plantation drive area hectares",
+      "{entity} tender tree guard supply",
+    ],
+    contactPersonas: ["Estate Manager", "General Manager Plantations", "Divisional Forest Officer", "Purchase Head"],
+    salesPlaybook: [
+      "Estate trial batch ahead of the planting season, sized to one division.",
+      "Tender bid for a forest department or municipal plantation programme.",
+      "Supply through the landscaping contractor holding the greenbelt package.",
+      "CSR-programme supply via the corporate sustainability team.",
+    ],
+  },
+};
+
+export function signalPack(engine: string): SignalPack {
+  return SIGNAL_PACKS[engine as LeadEngineType] ?? SIGNAL_PACKS.DOMESTIC_PROJECT;
+}
+
+/** Negative terms as search-engine exclusions: `-job -vacancy …` */
+export function negativeQuerySuffix(engine: string, limit = 8): string {
+  return signalPack(engine)
+    .negativeTerms.slice(0, limit)
+    .map((t) => `-${t.includes(" ") ? `"${t}"` : t}`)
+    .join(" ");
+}
+
+/** Stage-B follow-up queries for one candidate. */
+export function verificationQueriesFor(engine: string, entityName: string, now = new Date()): string[] {
+  return signalPack(engine).verificationQueries.map((q) =>
+    q.replace(/\{entity\}/g, entityName).replace(/\{year\}/g, String(now.getFullYear()))
+  );
+}
+
+/** Does this text read like a competitor rather than a buyer? */
+export function matchesCompetitorTerms(engine: string, text: string): string | null {
+  const lower = text.toLowerCase();
+  return signalPack(engine).competitorTerms.find((t) => lower.includes(t.toLowerCase())) ?? null;
+}
+
+/** Does this text carry a high-intent buying phrase for this engine? */
+export function matchesHighIntent(engine: string, text: string): string[] {
+  const lower = text.toLowerCase();
+  return signalPack(engine).highIntentPhrases.filter((p) => lower.includes(p.toLowerCase()));
+}
+
+export { INDIAN_COMPETITOR_BRANDS };
