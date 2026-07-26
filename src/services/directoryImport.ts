@@ -11,7 +11,7 @@
 import { prisma } from "@/lib/prisma";
 import { findAccountMatch, accountKeyColumns } from "./entityResolution";
 import { resolveGeography } from "@/lib/geography";
-import { normalizeDomain, nameSimilarity } from "./deduplication";
+import { normalizeDomain } from "./deduplication";
 import { recomputeAccountFit } from "./industryCodes";
 
 // -------------------------------------------------------------- CSV parsing
