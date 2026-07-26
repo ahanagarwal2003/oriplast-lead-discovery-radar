@@ -327,22 +327,25 @@ export const ENGINE_REGISTRY: Record<LeadEngineType, EngineConfig> = {
     label: LEAD_ENGINE_LABELS.SIPHONIC_DRAINAGE,
     leadType: "DOMESTIC",
     briefing:
-      "This lead should be a large-roof project or roofing-ecosystem company for siphonic roof drainage: warehouses, logistics parks, factories, PEB sheds, airports, stations, stadiums, malls, data centres, hangars — or roofing contractors, PEB manufacturers, MEP/drainage consultants, warehouse developers. Strong signals: large roof area, roofing package awarded or in progress, rainwater drainage design, MEP/drainage consultant appointment, high-rainfall location, restricted downpipes, roof-drainage failure or retrofit. Siphonic systems usually need consultant specification and a technical presentation — note whether a consultant is involved. In engineData capture roofAreaSqm, buildingType, roofType, buildingCount and rainfallZone when stated.",
-    defaultGeographies: ["West Bengal", "Odisha"],
+      "This lead should be a large-roof project that will need roof drainage in the next 6–12 months (warehouse, logistics park, factory, PEB shed, data centre, mall, airport, station, stadium, hangar), or a roofing-ecosystem company (roofing contractor, PEB manufacturer/erector, MEP/drainage consultant, warehouse developer). Ori-Plast supplies siphonic roof drainage systems, fittings and HDPE downpipe. Strong signals: large roof area, a roofing/envelope package tendered/awarded or in progress, rainwater drainage design, an MEP/drainage consultant appointment, a high-rainfall location, restricted downpipes, or a roof-drainage failure/retrofit. A page that merely mentions 'roof drainage' with no live project is NOT demand. Siphonic systems usually need consultant specification and a technical presentation — note whether a consultant is involved. In engineData capture roofAreaSqm, buildingType, roofType, buildingCount and rainfallZone when stated.",
+    defaultGeographies: ["West Bengal", "Maharashtra"],
     variantTemplates: {
-      ANNOUNCEMENT: "{geography} new logistics park warehouse construction lakh sq ft",
-      CONTRACTOR_AWARD: "{geography} PEB warehouse roofing contract awarded",
-      CONSTRUCTION_PROGRESS: "{geography} warehouse factory roofing installation progress",
-      ROOFING_MEP: "{geography} warehouse rainwater roof drainage design consultant",
-      CONSULTANT_APPOINTMENT: "{geography} industrial warehouse project MEP consultant appointed",
-      MAINTENANCE: "{geography} industrial roof waterlogging drainage retrofit",
+      ANNOUNCEMENT: "{geography} new logistics park warehouse OR PEB shed construction lakh sq ft {year}",
+      CONTRACTOR_AWARD: "{geography} PEB warehouse roofing package contract awarded {year}",
+      ROOFING_MEP: "{geography} warehouse factory rainwater roof drainage package tender {year}",
+      CONSTRUCTION_PROGRESS: "{geography} warehouse factory roofing installation underway roof sheeting",
+      CONSULTANT_APPOINTMENT: "{geography} large warehouse industrial project MEP drainage consultant appointed {year}",
+      EXPANSION: "{geography} factory shed capacity expansion new warehouse block {year}",
+      PROCUREMENT: "{geography} industrial project rainwater roof drainage system procurement {year}",
+      MAINTENANCE: "{geography} industrial roof waterlogging drainage retrofit replacement",
     },
     prequalKeywords: {
-      demand: ["warehouse", "roof", "roofing", "peb", "logistics", "factory", "shed", "hangar", "stadium", "airport", "drainage"],
-      disqualify: [],
+      demand: ["warehouse", "roof", "roofing", "peb", "logistics", "logistics park", "factory", "shed", "hangar", "stadium", "airport", "data centre", "data center", "mall", "expansion", "rainwater", "drainage"],
+      // A page describing its own pipe/drainage manufacturing is a competitor, not a buyer.
+      disqualify: ["we manufacture", "our manufacturing facility", "manufacturer of", "pipe manufacturer", "hdpe pipe manufacturer"],
     },
-    productCategories: ["Siphonic roof drainage systems", "SWR pipes and drainage", "HDPE/MDPE pipes"],
-    strategicProducts: ["Siphonic roof drainage systems"],
+    productCategories: ["Siphonic roof drainage systems", "HDPE/MDPE pipes", "SWR pipes and drainage", "PVC/uPVC pipes"],
+    strategicProducts: ["Siphonic roof drainage systems", "HDPE/MDPE pipes"],
     personaPriorities: ["MEP", "CONSULTANT", "PROJECT", "PROCUREMENT", "OWNER_DIRECTOR"],
     scoringModifier: (inputs) => {
       const reasons: string[] = [];
@@ -363,6 +366,16 @@ export const ENGINE_REGISTRY: Record<LeadEngineType, EngineConfig> = {
       if (inputs.projectStage === "MEP_TENDERING" || inputs.projectStage === "MEP_CONTRACTOR_APPOINTED") {
         delta += 1;
         reasons.push("Project in MEP stage (+1)");
+      }
+      const rainfallRaw = inputs.engineData?.rainfallZone;
+      const rainfallZone = typeof rainfallRaw === "string" ? rainfallRaw.toLowerCase() : "";
+      if (rainfallZone.includes("high") || rainfallZone.includes("heavy") || rainfallZone.includes("very")) {
+        delta += 1;
+        reasons.push("High-rainfall zone (+1)");
+      }
+      if (inputs.projectStage === "UNKNOWN") {
+        delta -= 2;
+        reasons.push("Project stage unknown (-2)");
       }
       return { delta, reasons };
     },
