@@ -149,3 +149,23 @@ describe("coverage and rotation", () => {
     expect(only.every((q) => q.variantClass === "PROCUREMENT")).toBe(true);
   });
 });
+
+describe("geographic binding", () => {
+  it("anchors domestic queries to India", () => {
+    // A state name alone did not bind the search: "Assam drilling contractor
+    // awarded tubewell" returned Halliburton in Greenland and Chevron in
+    // Malaysia, and "Odisha fibre rollout" returned Zimbabwe.
+    for (const engine of ["BOREWELL_SYSTEMS", "PLB_DUCT", "SWR_DRAINAGE", "DOMESTIC_PROJECT"]) {
+      for (const q of buildQueriesForEngine(engine, "Assam")) {
+        expect(q.query, `${engine}: ${q.query}`).toContain("India");
+      }
+    }
+  });
+
+  it("does NOT anchor export queries to India", () => {
+    // The export engine's whole purpose is buyers outside India.
+    for (const q of buildQueriesForEngine("EXPORT_BUYER", "UAE")) {
+      expect(q.query).not.toMatch(/\bIndia\b/);
+    }
+  });
+});

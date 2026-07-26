@@ -50,7 +50,10 @@ export interface SignalPack {
 }
 
 // Shared vocabulary. Repeating these per pack would guarantee they drift.
-const GENERIC_NEGATIVES = [
+// Exported because prequalification must be able to tell these apart from an
+// engine's own negatives: these work as query exclusions but match navigation
+// chrome when applied to page content.
+export const GENERIC_NEGATIVES = [
   "job", "vacancy", "recruitment", "salary", "internship", "course", "training",
   "wikipedia", "definition", "what is", "how to", "tutorial", "price list",
   "buy online", "for sale", "wholesale price", "b2b marketplace",
@@ -535,8 +538,9 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     ],
     stagePhrases: [...TENDER_STAGE_PHRASES, "drilling underway", "pump installation stage", "commissioning of tubewells"],
     negativeTerms: [
-      ...GENERIC_NEGATIVES, "oil well", "gas well", "borewell recharge blog", "water astrology",
-      "borewell cleaning service", "rig for sale",
+      "oil well", "gas well", "offshore", "oil rig", "drillship", "hydrocarbon", "crude",
+      "borewell recharge blog", "water astrology", "borewell cleaning service", "rig for sale",
+      ...GENERIC_NEGATIVES,
     ],
     competitorTerms: [...GENERIC_COMPETITORS, "column pipe manufacturer", "casing pipe manufacturer"],
     geographyRules: {

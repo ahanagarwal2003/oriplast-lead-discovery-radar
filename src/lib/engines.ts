@@ -589,8 +589,10 @@ export const ENGINE_REGISTRY: Record<LeadEngineType, EngineConfig> = {
       EXPANSION: "{geography} borewell drilling contractor new rig expansion {year}",
     },
     prequalKeywords: {
-      demand: ["borewell", "tubewell", "column pipe", "casing pipe", "submersible", "drilling", "bore", "handpump", "jal jeevan"],
-      disqualify: ["oil well", "gas well", "borewell cleaning service"],
+      // "drilling" alone is dominated by oil and gas: it returned Halliburton in
+      // Greenland and Chevron in Malaysia. Water-drilling vocabulary only.
+      demand: ["borewell", "tubewell", "column pipe", "casing pipe", "submersible", "bore well", "handpump", "hand pump", "jal jeevan", "water supply scheme"],
+      disqualify: ["oil well", "gas well", "offshore drilling", "oil rig", "drillship", "borewell cleaning service"],
     },
     productCategories: ["Column/casing pipes", "Borewell/casing/column pipes", "PVC/uPVC pipes", "HDPE/MDPE pipes"],
     strategicProducts: ["Column/casing pipes"],

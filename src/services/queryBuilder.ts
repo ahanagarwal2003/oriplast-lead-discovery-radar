@@ -36,6 +36,15 @@ const MAX_SLOTS_PER_CLASS = 3;
 /** Trim to something a search engine handles well; overlong queries lose recall. */
 const MAX_QUERY_CHARS = 220;
 
+/**
+ * A state name alone does not bind the search to India.
+ * "Assam drilling contractor awarded tubewell 2026" returned Halliburton in
+ * Greenland and Chevron in Malaysia; "Odisha fibre rollout contract awarded"
+ * returned Zimbabwe and a Chennai-Singapore subsea cable. Naming the country
+ * anchors the result set to the market Ori-Plast can actually serve.
+ */
+const DOMESTIC_ANCHOR = "India";
+
 function clean(parts: (string | null | undefined)[]): string {
   return parts
     .filter((p): p is string => Boolean(p && p.trim()))
@@ -208,7 +217,10 @@ export function buildQueriesForEngine(
           : null;
       if (!built || !built.query) continue;
 
-      const full = clean([built.query, negatives]).slice(0, MAX_QUERY_CHARS);
+      // Anchor domestic searches to India. Export engines are excluded: their
+      // whole purpose is finding buyers outside it.
+      const anchored = config.leadType === "EXPORT" ? built.query : clean([built.query, DOMESTIC_ANCHOR]);
+      const full = clean([anchored, negatives]).slice(0, MAX_QUERY_CHARS);
 
       // Rotation can land on the same vocabulary twice when a pack list is
       // short; storing both would pay twice for one search.

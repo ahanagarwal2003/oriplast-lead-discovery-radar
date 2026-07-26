@@ -2,7 +2,7 @@
 // ones through. Each test pins the behaviour that was wrong.
 
 import { describe, it, expect } from "vitest";
-import { verifyLead, mentionsStaleCompletion, mentionsFreshSignal } from "../verification";
+import { verifyLead, prequalifyResult, mentionsStaleCompletion, mentionsFreshSignal } from "../verification";
 import { assessSource, EXPLICIT_NEED_SIGNAL_TYPES } from "@/lib/constants";
 import { isEntitySpecificAction, looksLikeNamedEntity, normaliseDate } from "../qualificationInputs";
 
@@ -114,5 +114,42 @@ describe("entity and action quality checks", () => {
     expect(normaliseDate("20 Jun 2026")).toEqual({ date: "2026-06-20", certainty: "EXACT" });
     expect(normaliseDate("Q3 2026")).toEqual({ date: "2026-07-01", certainty: "APPROXIMATE" });
     expect(normaliseDate("sometime soon")).toEqual({ date: null, certainty: "UNKNOWN" });
+  });
+});
+
+describe("prequalification does not reject real buyers on page furniture", () => {
+  const base = { url: "https://gmc.assam.gov.in/tenders", engineType: "BOREWELL_SYSTEMS" };
+
+  it("does not treat an official portal as a seller for naming manufacturers", () => {
+    // Assam's Jal Jeevan Mission tender page was rejected as a "seller page"
+    // because its snippet read "de-empanelment of HDPE pipe manufacturer and
+    // dealer/distributor" — a PHED approved-make notice, and one of the
+    // strongest buying signals available.
+    const r = prequalifyResult({
+      ...base,
+      title: "Jal Jeevan Mission tenders",
+      snippet: "Notice regarding de-empanelment of HDPE pipe manufacturer and dealer/distributor. Tubewell borewell works.",
+    });
+    expect(r.disposition).not.toBe("REJECTED");
+  });
+
+  it("does not reject a page for a Jobs link in its navigation", () => {
+    // Substring matching hit page chrome rather than subject matter.
+    const r = prequalifyResult({
+      ...base,
+      title: "Tender Portal",
+      snippet: "Home | About | Jobs | Contact. Notice inviting tender for borewell column pipe supply.",
+    });
+    expect(r.disposition).toBe("PREQUALIFIED");
+  });
+
+  it("still rejects an actual seller page on a non-official host", () => {
+    const r = prequalifyResult({
+      url: "https://princepipes.com/products",
+      engineType: "BOREWELL_SYSTEMS",
+      title: "Prince Pipes | Leading PVC, CPVC & PPR Pipe Manufacturer",
+      snippet: "We are a leading manufacturer of pipes. Buy online, price list available.",
+    });
+    expect(r.disposition).toBe("REJECTED");
   });
 });

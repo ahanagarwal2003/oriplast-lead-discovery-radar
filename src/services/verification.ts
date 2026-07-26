@@ -2,7 +2,20 @@
 // consume enrichment credits. Pure logic, no API calls.
 
 import { engineConfig } from "@/lib/engines";
-import { matchesCompetitorTerms, matchesHighIntent, signalPack } from "@/lib/signalPacks";
+import { matchesCompetitorTerms, matchesHighIntent, signalPack, GENERIC_NEGATIVES } from "@/lib/signalPacks";
+import { assessSource } from "@/lib/constants";
+
+/**
+ * Whole-word match.
+ *
+ * Substring matching rejected real leads on page furniture: a snippet
+ * containing the nav item "Jobs" matched the negative term "job", so official
+ * tender portals were being shelved because of their own menu bar.
+ */
+function containsWord(haystack: string, needle: string): boolean {
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(haystack);
+}
 
 // ------------------------------------------------------- Prequalification
 // Free rule-based filter applied to every raw search result BEFORE any credit
@@ -60,7 +73,15 @@ export function prequalifyResult(input: {
   if (JUNK_DOMAINS.some((d) => url.includes(d)) || JUNK_CONTENT.some((s) => text.includes(s))) {
     return { disposition: "REJECTED", reasons: ["Social/lifestyle/blog content — not a demand source"] };
   }
-  if (SELLER_JUNK.some((s) => text.includes(s))) {
+  // An official portal is never a seller. Assam's Jal Jeevan Mission tender page
+  // was being rejected as a "seller page" because its snippet read "notice
+  // regarding de-empanelment of HDPE pipe manufacturer and dealer/distributor" —
+  // that is a PHED approved-make notice, one of the strongest buying signals
+  // there is, and the seller filter was deleting it.
+  const source = assessSource(input.url);
+  const isOfficialSource = source.role === "OFFICIAL" || source.role === "PROJECT_OWNER";
+
+  if (!isOfficialSource && SELLER_JUNK.some((s) => containsWord(text, s))) {
     return { disposition: "REJECTED", reasons: ["Competitor / seller / marketplace page — sells pipes, does not buy them"] };
   }
   if (config.prequalKeywords.disqualify.some((k) => text.includes(k))) {
@@ -70,12 +91,18 @@ export function prequalifyResult(input: {
   // Engine-specific filtering from the signal pack, rather than one generic
   // keyword list shared by all nine engines.
   const pack = signalPack(input.engineType);
-  const competitor = matchesCompetitorTerms(input.engineType, text);
+  const competitor = isOfficialSource ? null : matchesCompetitorTerms(input.engineType, text);
   if (competitor) {
     return { disposition: "REJECTED", reasons: [`Reads as a competitor/manufacturer for ${pack.engine} ("${competitor}") — sells rather than buys`] };
   }
-  const packNegative = pack.negativeTerms.find((t) => text.includes(t.toLowerCase()));
-  if (packNegative) {
+  // Only ENGINE-SPECIFIC negatives are applied to page content. The shared
+  // generic list ("job", "training", "course", "price list") earns its keep as a
+  // search-query exclusion, but as a content filter it matches navigation and
+  // boilerplate rather than subject matter — it was rejecting government tender
+  // portals for having a careers link.
+  const specificNegatives = pack.negativeTerms.filter((t) => !GENERIC_NEGATIVES.includes(t));
+  const packNegative = specificNegatives.find((t) => containsWord(text, t));
+  if (packNegative && !isOfficialSource) {
     return { disposition: "RESEARCH_RESULT", reasons: [`${pack.engine} negative term matched ("${packNegative}") — stored for research, not lead creation`] };
   }
 
