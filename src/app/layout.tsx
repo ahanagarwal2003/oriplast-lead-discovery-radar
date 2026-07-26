@@ -70,6 +70,7 @@ const NAV_SECTIONS: { title: string; items: { href: string; label: string; icon:
     items: [
       { href: "/roi", label: "Campaign ROI", icon: "💰" },
       { href: "/sources", label: "Source Quality", icon: "📊" },
+      { href: "/performance", label: "Conversion Performance", icon: "📈" },
       { href: "/model-performance", label: "Model Performance", icon: "🎛️" },
       { href: "/governance", label: "Data & Consent Audit", icon: "🛡️" },
     ],

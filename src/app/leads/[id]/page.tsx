@@ -7,6 +7,7 @@ import { AgentSuggestion } from "@/components/AgentSuggestion";
 import type { AgentAction } from "@/lib/constants";
 import { CopyButton } from "@/components/CopyButton";
 import { QualificationPanel } from "@/components/QualificationPanel";
+import { OutcomeRecorder } from "@/components/OutcomeRecorder";
 import { StatusBadge, PriorityBadge, ScorePill, EnrichBadge, RiskBadge, WindowBadge, StageBadge, TierBadge } from "@/components/badges";
 import {
   MESSAGE_TYPE_LABELS,
@@ -50,6 +51,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       accountProfile: true,
       stageHistory: { orderBy: { changedAt: "desc" }, take: 5 },
       pilotOpportunities: true,
+      outcomes: { orderBy: { occurredAt: "asc" } },
     },
   });
   if (!lead) notFound();
@@ -95,6 +97,18 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
             <ActionButton url={`/api/leads/${lead.id}/messages`} label="Generate messages" variant="primary" />
           </div>
         }
+      />
+
+      <OutcomeRecorder
+        leadId={lead.id}
+        recorded={lead.outcomes.map((o) => ({
+          id: o.id,
+          stage: o.stage,
+          reason: o.reason,
+          note: o.note,
+          orderValue: o.orderValue,
+          occurredAt: o.occurredAt.toISOString(),
+        }))}
       />
 
       <QualificationPanel

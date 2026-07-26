@@ -304,6 +304,7 @@ model DiscoveredLead {
   historicalRequirements HistoricalRequirement[]
   accountProfile         AccountDemandProfile?
   pilotOpportunities     PilotOpportunity[]
+  outcomes               LeadOutcome[]
 
   @@index([opportunityKey])
   @@index([leadClass])
@@ -1174,4 +1175,33 @@ model MergeEvent {
   @@index([entityType, keepId])
   @@index([mergedId])
   @@index([undoneAt])
+}
+
+/// Structured sales outcomes — the closed loop.
+///
+/// Without this the system optimises for what it can see (leads produced) rather
+/// than what matters (opportunities converted). One row per state transition, so
+/// the funnel is a timeline rather than a single mutable status: time-to-first-
+/// action and stage conversion rates are only derivable from the transitions.
+model LeadOutcome {
+  id             String         @id @default(cuid())
+  leadId         String
+  lead           DiscoveredLead @relation(fields: [leadId], references: [id])
+  /// OutcomeStage — APPROVED … ORDER_WON / LOST / NO_RESPONSE
+  stage          String
+  /// Structured reason, required for REJECTED and LOST so the loop can learn.
+  reason         String?
+  /// Free-text detail from the salesperson.
+  note           String?
+  /// Order value in INR, set on ORDER_WON.
+  orderValue     Float?
+  /// Gross margin percentage, set on ORDER_WON.
+  grossMarginPct Float?
+  recordedBy     String         @default("USER")
+  occurredAt     DateTime       @default(now())
+  createdAt      DateTime       @default(now())
+
+  @@index([leadId])
+  @@index([stage])
+  @@index([occurredAt])
 }
