@@ -1,4 +1,4 @@
-# Lead Discovery, Qualification and Scoring Rebuild — Phases 1–3
+# Lead Discovery, Qualification and Scoring Rebuild — Phases 1–6
 
 Branch `feat/lead-quality-rebuild` · scoring policy `v3.0.0` · evaluated as of `2026-07-26`
 
@@ -168,24 +168,83 @@ recovery supplies the primary sources these historical rows never had.
 
 ```
 typecheck   ✅   lint ✅   prisma validate ✅
-tests       ✅   205 passing, 18 files
-build       ✅   production build, /review-queue registered
-audit       ✅   AUDIT CLEAN
+tests       ✅   252 passing, 21 files
+build       ✅   production build, no Edge Runtime warning
+audit       ✅   AUDIT CLEAN (3 new entity-resolution checks)
+npm audit   ✅   no critical; 4 assessed transitive advisories (SECURITY.md)
+CI          ✅   .github/workflows/ci.yml, auth ENABLED
 ```
 
 Fixtures: 12 mandatory negatives, 6 mandatory positives, 6 boundary, 6
-calibration, plus 17 defect regressions and 15 route/pack tests.
+calibration, 17 defect regressions, 15 route/pack tests, 15 entity-resolution,
+8 outcome, 24 security.
 
-## 9. Deferred (Phases 4–6)
+## 9. Phases 4–6
 
-Not started, and **not** silently dropped:
+### Phase 4 — entity resolution and imports
 
-- `deduplication.ts:55` still does a linear `take: 2000` scan — no blocking keys
-- `directoryImport.ts` hardcodes `isExport = false`, defaulting foreign accounts to India
-- Clay callback is unauthenticated (no signature, timestamp tolerance or replay protection)
-- `creditControl.ts` is check-then-act — credit reservation is not atomic
-- `scheduler.ts` has no lock; concurrent cron ticks can double-run a campaign
-- No authentication or roles; SQLite in a multi-user deployment; no CI
+Deduplication was O(N)-per-insert with an arbitrary ceiling: `findDuplicates`
+pulled `take: 2000` leads, `findAccountDuplicate` `take: 5000` accounts, and both
+compared in JS. Past the ceiling duplicates silently stopped being detected, and
+with no `orderBy` **which** rows got compared was unspecified. Both now derive
+blocking keys (domain, email, phone, normalised-name prefix) and fetch only rows
+sharing one. An audit check fails if any account lacks a name key, because a null
+key is invisible to every future duplicate check.
+
+Opportunity-level dedup is now separate from account-level. One municipality
+legitimately floats several unrelated tenders; collapsing them by buyer loses
+real opportunities.
+
+The India-default bug ran deeper than the one hardcoded line. `normalizeRow`
+parsed city/state/country separately, `DirectoryRecord` flattened them into one
+string, and by promotion time the structure was gone — so `isExport = false`
+stamped India on every promoted account and wrote the foreign city into `state`.
+Two further hardcodes had the same shape: event leads (a Dubai trade fair
+produced Indian attendees) and collector records. All three now resolve through
+`src/lib/geography.ts`, which returns **null** rather than guessing India.
+
+Merges are auditable and reversible: `MergeEvent` captures the survivor's
+overwritten fields and the ids of every re-parented child row — recorded *before*
+the merge, since afterwards they are indistinguishable from the survivor's own.
+
+### Phase 5 — closed-loop outcomes
+
+`LeadOutcome` records the full funnel as a **timeline of transitions**, not a
+mutable status: time-to-first-action and stage conversion are only derivable from
+movement. Terminal states are excluded from the progress funnel — counting a lost
+deal as a further step would inflate every rate below it. A structured reason is
+required for REJECTED and LOST, the only two outcomes that can improve the
+system. Gross margin is weighted by order value when aggregated.
+
+`/performance` reports conversion by engine and by class. The by-class table is
+the calibration check: **if the class model works, order conversion should fall
+monotonically from Tier A downward.** With no outcomes recorded it says so rather
+than rendering zeroes that look like a measurement.
+
+### Phase 6 — production hardening
+
+See `SECURITY.md` and `DEPLOYMENT.md`. Four holes, all the same family — a
+decision made without a guard:
+
+- **No authentication at all.** Now session cookies + three roles, enforced in
+  middleware so new routes are protected by default. Only Admin may approve
+  enrichment or change settings, because both cost money.
+- **Unauthenticated Clay callback.** Now HMAC-signed with a freshness window and
+  single-use replay guard, failing closed when no secret is set.
+- **Check-then-act credit limits.** A cap of 5 could spend 6+. Now reserved
+  before the call under a unique constraint.
+- **No scheduler lock.** Overlapping cron ticks double-ran campaigns.
+
+One subtle bug worth recording: the first auth implementation imported
+`node:crypto` into a module that middleware imports. Middleware runs in the Edge
+Runtime, where that module does not exist. The build reported it only as a
+*warning*, but every session check would have thrown in production — silently
+disabling the authentication it was meant to enforce. Sessions now use Web
+Crypto; scrypt moved to a Node-only module.
+
+Next.js 15.5.20 → 15.5.22 closes eight advisories. Four transitive advisories
+remain with no non-breaking fix; each is assessed in `SECURITY.md` rather than
+suppressed silently.
 
 ## 10. Deployment and rollback
 
