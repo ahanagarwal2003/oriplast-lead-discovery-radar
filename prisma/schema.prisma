@@ -69,8 +69,14 @@ model CampaignQueryVariant {
   resultCount     Int               @default(0)
   createdAt       DateTime          @default(now())
   results         RawSearchResult[]
+  /// Several queries may share a (class, geography): one campaign covers
+  /// "PVC-O", "O-PVC" and "oriented PVC" rather than a single spelling, and each
+  /// slot's yield is tracked separately so the weak ones can retire.
+  slot            Int               @default(0)
+  /// Which pack fields composed this query, for the research trace.
+  basis           String?
 
-  @@unique([campaignId, variantClass, geography])
+  @@unique([campaignId, variantClass, geography, slot])
 }
 
 model DiscoveryRun {

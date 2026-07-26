@@ -6,6 +6,7 @@
 import { prisma } from "@/lib/prisma";
 import { engineConfig } from "@/lib/engines";
 import { generateQueryVariantsLLM } from "./llmInference";
+import { buildQueriesForEngine } from "./queryBuilder";
 
 export function substituteRunTimePlaceholders(query: string, now = new Date()): string {
   return query.replace(/\{year\}/g, String(now.getFullYear()));
@@ -21,22 +22,28 @@ export function buildVariantQuery(template: string, geography: string, productCa
 
 export async function generateVariantsForCampaign(campaignId: string) {
   const campaign = await prisma.discoveryCampaign.findUniqueOrThrow({ where: { id: campaignId } });
-  const config = engineConfig(campaign.engineType);
   const geographies: string[] = campaign.geographies ? JSON.parse(campaign.geographies) : [campaign.geography];
   const enabled: string[] | null = campaign.enabledVariantClasses ? JSON.parse(campaign.enabledVariantClasses) : null;
 
   let upserted = 0;
   for (const geography of geographies) {
-    for (const [variantClass, template] of Object.entries(config.variantTemplates)) {
-      if (enabled && !enabled.includes(variantClass)) continue;
-      const query = buildVariantQuery(template, geography, campaign.productCategory);
+    // Composed from the engine's signal pack rather than its one-line template:
+    // real product aliases, applications and buyer personas, with the engine's
+    // own negative terms appended. `config` still decides WHICH classes apply.
+    const built = buildQueriesForEngine(campaign.engineType, geography);
+    for (const q of built) {
+      if (enabled && !enabled.includes(q.variantClass)) continue;
       await prisma.campaignQueryVariant.upsert({
-        where: { campaignId_variantClass_geography: { campaignId, variantClass, geography } },
-        update: { query, engineType: campaign.engineType, productCategory: campaign.productCategory },
+        where: {
+          campaignId_variantClass_geography_slot: { campaignId, variantClass: q.variantClass, geography, slot: q.slot },
+        },
+        update: { query: q.query, basis: q.basis, engineType: campaign.engineType, productCategory: campaign.productCategory },
         create: {
           campaignId,
-          variantClass,
-          query,
+          variantClass: q.variantClass,
+          slot: q.slot,
+          query: q.query,
+          basis: q.basis,
           geography,
           productCategory: campaign.productCategory,
           engineType: campaign.engineType,
@@ -89,9 +96,9 @@ export async function generateVariantsForCampaignLLM(campaignId: string) {
       if (!query) continue;
       if (llmQuery) llmCount++;
       await prisma.campaignQueryVariant.upsert({
-        where: { campaignId_variantClass_geography: { campaignId, variantClass, geography } },
+        where: { campaignId_variantClass_geography_slot: { campaignId, variantClass, geography, slot: 0 } },
         update: { query, engineType: campaign.engineType, productCategory: campaign.productCategory },
-        create: { campaignId, variantClass, query, geography, productCategory: campaign.productCategory, engineType: campaign.engineType },
+        create: { campaignId, variantClass, slot: 0, query, geography, productCategory: campaign.productCategory, engineType: campaign.engineType },
       });
       upserted++;
     }

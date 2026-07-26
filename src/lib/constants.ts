@@ -45,6 +45,15 @@ export const LEAD_ENGINE_TYPES = [
   "SUCTION_HOSE",
   "TANKS",
   "PVCO",
+  // --- Product lines that discovery could not previously hunt for. Each has a
+  // materially different buyer, which is why they are engines rather than extra
+  // keywords on an existing one: a telecom operator buying PLB duct and a
+  // plumbing contractor buying SWR share no vocabulary, no route and no cycle.
+  "PLB_DUCT",
+  "BOREWELL_SYSTEMS",
+  "SWR_DRAINAGE",
+  "HDPE_MDPE",
+  "EPC_CONTRACTOR",
 ] as const;
 export type LeadEngineType = (typeof LEAD_ENGINE_TYPES)[number];
 
@@ -58,6 +67,11 @@ export const LEAD_ENGINE_LABELS: Record<LeadEngineType, string> = {
   SUCTION_HOSE: "Suction Hose",
   TANKS: "Water Tanks",
   PVCO: "PVCO / O-PVC Pipes",
+  PLB_DUCT: "PLB Ducts & Telecom Infrastructure",
+  BOREWELL_SYSTEMS: "Borewell & Column Pipe Systems",
+  SWR_DRAINAGE: "SWR Drainage Systems",
+  HDPE_MDPE: "HDPE / MDPE Pipe Systems",
+  EPC_CONTRACTOR: "EPC & Contractor Awards",
 };
 
 // ------------------------------------------------------------- Priority bands
@@ -700,6 +714,11 @@ export const PRODUCT_CATEGORIES = [
   "NFT hydroponic channels",
   "Plant and sapling guards",
   "Siphonic roof drainage systems",
+  // Previously unrepresentable, so neither tender matching nor ProductOpportunity
+  // rows could name them.
+  "PLB ducts",
+  "MDPE gas distribution pipes",
+  "Column/casing pipes",
 ] as const;
 
 export const PRIORITY_STATES = [
@@ -854,7 +873,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   minScoreForLlm: "30",
   minScoreForClay: "75",
   minScoreForApollo: "85",
-  maxQueryVariantsPerRun: "4",
+  maxQueryVariantsPerRun: "6",
   // LLM prequalification prefilter (Phase 1): a cheap Claude call on the Tavily
   // title+snippet of every keyword-prequalified result decides buyer-vs-seller /
   // demand-vs-mention before any Firecrawl credit is spent. It has its OWN daily

@@ -522,6 +522,249 @@ export const ENGINE_REGISTRY: Record<LeadEngineType, EngineConfig> = {
     },
     targetPage: "/engines/pvco",
   },
+
+  PLB_DUCT: {
+    type: "PLB_DUCT",
+    label: LEAD_ENGINE_LABELS.PLB_DUCT,
+    leadType: "DOMESTIC",
+    briefing:
+      "This lead should be a telecom/utility infrastructure opportunity needing PLB HDPE duct, microduct or DWC duct: BharatNet and state fibre-grid packages, BSNL/RailTel/PowerGrid/GAIL fibre routes, FTTH and ISP rollouts, highway and smart-city ducting, city-gas fibre. The BUYER is usually the OFC laying contractor who won the package, not the operator. Strong signals: a named fibre or duct package, route length in km, duct OD/silicore specification, an awarded laying contractor, an approved-vendor window. Note that 'duct' alone returns HVAC — require telecom/fibre context. In engineData capture routeLengthKm, ductSpec, packageName and operator when stated.",
+    defaultGeographies: ["West Bengal", "Odisha"],
+    variantTemplates: {
+      PROCUREMENT: "{geography} optical fibre cable laying tender PLB duct supply",
+      CONTRACTOR_AWARD: "{geography} BharatNet fibre package contract awarded contractor {year}",
+      ANNOUNCEMENT: "{geography} state fibre grid optical fibre network project {year}",
+      VENDOR_REGISTRATION: "{geography} telecom duct approved vendor registration BSNL RailTel",
+      CONSTRUCTION_PROGRESS: "{geography} fibre route trenching duct laying underway",
+      EXPANSION: "{geography} FTTH broadband network expansion rollout {year}",
+    },
+    prequalKeywords: {
+      demand: ["optical fibre", "optic fiber", "ofc", "bharatnet", "fibre", "duct", "telecom", "broadband", "ftth", "conduit", "microduct"],
+      disqualify: ["air duct", "hvac", "ventilation duct", "duct cleaning"],
+    },
+    productCategories: ["PLB ducts", "HDPE/MDPE pipes", "PE 63/80/100 pipes"],
+    strategicProducts: ["PLB ducts"],
+    personaPriorities: ["PROJECT", "PROCUREMENT", "PLANT_OPERATIONS", "OWNER_DIRECTOR"],
+    scoringModifier: (inputs) => {
+      const reasons: string[] = [];
+      let delta = 0;
+      if (hasSignal(inputs, "PROCUREMENT_NOTICE", "CONTRACTOR_AWARD")) {
+        delta += 3;
+        reasons.push("Fibre/duct package tendered or awarded (+3)");
+      }
+      const km = num(inputs.engineData, "routeLengthKm");
+      if (km && km >= 100) {
+        delta += 3;
+        reasons.push(`Route ~${km} km (+3)`);
+      } else if (km && km >= 20) {
+        delta += 1;
+        reasons.push(`Route ~${km} km (+1)`);
+      }
+      if (hasChainRole(inputs, "MAIN_CONTRACTOR", "EPC", "SPECIALIST_CONTRACTOR")) {
+        delta += 2;
+        reasons.push("Laying contractor identified — the actual duct buyer (+2)");
+      }
+      if (inputs.engineData?.["ductSpec"]) {
+        delta += 1;
+        reasons.push("Duct specification stated (+1)");
+      }
+      return { delta, reasons };
+    },
+    targetPage: "/engines/plb-duct",
+  },
+
+  BOREWELL_SYSTEMS: {
+    type: "BOREWELL_SYSTEMS",
+    label: LEAD_ENGINE_LABELS.BOREWELL_SYSTEMS,
+    leadType: "BOTH",
+    briefing:
+      "This lead should be a borewell/tubewell opportunity needing column pipe, casing pipe, screen pipe or riser: Jal Jeevan Mission borewell packages, PHED tubewell tenders, agriculture/irrigation bore programmes, borewell drilling contractors, submersible pump dealers and OEMs. Column pipe is specified by load class, so capture the class or standard. The department rarely buys pipe directly — the drilling contractor or pump dealer does. In engineData capture boreCount, boreDepthMetres, pipeClass and pumpBrand when stated.",
+    defaultGeographies: ["Bihar", "Uttar Pradesh"],
+    variantTemplates: {
+      PROCUREMENT: "{geography} tubewell borewell column pipe casing pipe tender {year}",
+      CONTRACTOR_AWARD: "{geography} Jal Jeevan Mission borewell drilling package awarded {year}",
+      ANNOUNCEMENT: "{geography} tubewell drinking water scheme sanctioned {year}",
+      PRODUCT_LISTING: "{geography} submersible pump dealer column pipe casing distributor",
+      DISTRIBUTOR_BRANDS: "{geography} borewell pipe dealer brands submersible pump stockist",
+      EXPANSION: "{geography} borewell drilling contractor new rig expansion {year}",
+    },
+    prequalKeywords: {
+      demand: ["borewell", "tubewell", "column pipe", "casing pipe", "submersible", "drilling", "bore", "handpump", "jal jeevan"],
+      disqualify: ["oil well", "gas well", "borewell cleaning service"],
+    },
+    productCategories: ["Column/casing pipes", "Borewell/casing/column pipes", "PVC/uPVC pipes", "HDPE/MDPE pipes"],
+    strategicProducts: ["Column/casing pipes"],
+    personaPriorities: ["OWNER_DIRECTOR", "PURCHASE", "PROCUREMENT", "PLANT_OPERATIONS"],
+    scoringModifier: (inputs) => {
+      const reasons: string[] = [];
+      let delta = 0;
+      if (hasSignal(inputs, "PROCUREMENT_NOTICE", "CONTRACTOR_AWARD")) {
+        delta += 3;
+        reasons.push("Borewell/tubewell package live (+3)");
+      }
+      const bores = num(inputs.engineData, "boreCount");
+      if (bores && bores >= 100) {
+        delta += 3;
+        reasons.push(`~${bores} bores (+3)`);
+      } else if (bores && bores >= 20) {
+        delta += 1;
+        reasons.push(`~${bores} bores (+1)`);
+      }
+      if (hasSignal(inputs, "DISTRIBUTOR_PRODUCT_LISTING", "COMPETITOR_BRAND_LISTING")) {
+        delta += 2;
+        reasons.push("Pump/pipe dealer — pipe follows the pump (+2)");
+      }
+      if (inputs.engineData?.["pipeClass"]) {
+        delta += 1;
+        reasons.push("Pipe class specified (+1)");
+      }
+      return { delta, reasons };
+    },
+    targetPage: "/engines/borewell",
+  },
+
+  SWR_DRAINAGE: {
+    type: "SWR_DRAINAGE",
+    label: LEAD_ENGINE_LABELS.SWR_DRAINAGE,
+    leadType: "BOTH",
+    briefing:
+      "This lead should be a building or scheme buying soil/waste/rainwater piping: housing schemes, towers at finishing stage, hospitals, hostels, toilet-block programmes, municipal sanitation works, plumbing contractors and sanitaryware dealers. SWR is bought at FINISHING stage, not at foundation — a project that has just broken ground is too early. Capture unit, tower or toilet-block count so the volume is real. The plumbing contractor or dealer buys, not usually the developer. In engineData capture unitCount, towerCount, toiletBlockCount and pipeSizes when stated.",
+    defaultGeographies: ["West Bengal", "Odisha"],
+    variantTemplates: {
+      PROCUREMENT: "{geography} SWR soil waste rainwater pipe supply tender {year}",
+      CONTRACTOR_AWARD: "{geography} plumbing sanitary package contract awarded {year}",
+      CONSTRUCTION_PROGRESS: "{geography} housing project finishing stage internal plumbing {year}",
+      ANNOUNCEMENT: "{geography} housing scheme toilet blocks sanctioned units {year}",
+      PRODUCT_LISTING: "{geography} sanitaryware dealer SWR drainage pipe distributor",
+      MAINTENANCE: "{geography} building drainage line replacement rehabilitation {year}",
+    },
+    prequalKeywords: {
+      demand: ["swr", "soil waste", "rainwater pipe", "drainage", "plumbing", "sanitary", "toilet", "housing", "hostel", "sewerage"],
+      disqualify: ["drain cleaning service", "blocked drain", "septic tank cleaning"],
+    },
+    productCategories: ["SWR pipes and drainage", "PVC/uPVC pipes", "PTMT taps/fittings"],
+    strategicProducts: ["SWR pipes and drainage"],
+    personaPriorities: ["PROCUREMENT", "PURCHASE", "PROJECT", "MEP", "OWNER_DIRECTOR"],
+    scoringModifier: (inputs) => {
+      const reasons: string[] = [];
+      let delta = 0;
+      // SWR is bought late. Finishing stage is worth more than an award.
+      if (["FINISHING", "PLUMBING_DRAINAGE_INSTALLATION", "TESTING_COMMISSIONING"].includes(inputs.projectStage)) {
+        delta += 3;
+        reasons.push("Finishing/plumbing stage — SWR bought now (+3)");
+      }
+      if (hasSignal(inputs, "PLUMBING_AWARD", "MEP_AWARD")) {
+        delta += 3;
+        reasons.push("Plumbing/sanitary package awarded (+3)");
+      }
+      const units = num(inputs.engineData, "unitCount");
+      if (units && units >= 500) {
+        delta += 2;
+        reasons.push(`~${units} units (+2)`);
+      }
+      if (hasChainRole(inputs, "SPECIALIST_CONTRACTOR", "MAIN_CONTRACTOR", "DISTRIBUTOR_DEALER")) {
+        delta += 2;
+        reasons.push("Plumbing contractor or dealer route identified (+2)");
+      }
+      return { delta, reasons };
+    },
+    targetPage: "/engines/swr",
+  },
+
+  HDPE_MDPE: {
+    type: "HDPE_MDPE",
+    label: LEAD_ENGINE_LABELS.HDPE_MDPE,
+    leadType: "BOTH",
+    briefing:
+      "This lead should be a polyethylene pipe opportunity — HDPE for water/sewerage/irrigation, or MDPE for CITY GAS DISTRIBUTION. Treat gas and water as different opportunities: they have different grades, colours, approvals (PNGRB for gas) and buyers. Strong signals: a CGD geographical-area rollout, a PNG network package, a JJM distribution package, a stated pressure class or SDR, an appointed network contractor. Always record whether the scope is GAS or WATER. In engineData capture serviceType (GAS|WATER), pressureClass, sdr, networkLengthKm and licensee when stated.",
+    defaultGeographies: ["West Bengal", "Odisha"],
+    variantTemplates: {
+      PROCUREMENT: "{geography} HDPE MDPE pipe supply tender water distribution {year}",
+      CONTRACTOR_AWARD: "{geography} city gas distribution network contract awarded {year}",
+      ANNOUNCEMENT: "{geography} PNGRB city gas distribution geographical area rollout {year}",
+      APPROVAL: "{geography} water supply distribution DPR approved PE 100 pipeline",
+      VENDOR_REGISTRATION: "{geography} approved vendor HDPE MDPE pipe utility empanelment",
+      CONSULTANT_APPOINTMENT: "{geography} water supply network design consultant appointed {year}",
+    },
+    prequalKeywords: {
+      demand: ["hdpe", "mdpe", "polyethylene", "pe 100", "pe100", "city gas", "png", "cgd", "water distribution", "pipeline", "irrigation"],
+      disqualify: ["plastic recycling", "hdpe sheet", "scrap"],
+    },
+    productCategories: ["HDPE/MDPE pipes", "MDPE gas distribution pipes", "PE 63/80/100 pipes", "PVCO/O-PVC pipes"],
+    strategicProducts: ["HDPE/MDPE pipes", "MDPE gas distribution pipes"],
+    personaPriorities: ["PROCUREMENT", "PROJECT", "CONSULTANT", "MEP", "OWNER_DIRECTOR"],
+    scoringModifier: (inputs) => {
+      const reasons: string[] = [];
+      let delta = 0;
+      if (hasSignal(inputs, "PROCUREMENT_NOTICE", "WATER_INFRASTRUCTURE_PROJECT")) {
+        delta += 3;
+        reasons.push("Distribution package live (+3)");
+      }
+      // Gas work is gated on PNGRB-compliant grades, so a confirmed gas scope is
+      // a stronger and less contested signal than generic water pipe demand.
+      if (String(inputs.engineData?.["serviceType"] ?? "").toUpperCase() === "GAS") {
+        delta += 2;
+        reasons.push("City-gas scope — MDPE grade, narrower supplier field (+2)");
+      }
+      if (inputs.engineData?.["pressureClass"] || inputs.engineData?.["sdr"]) {
+        delta += 2;
+        reasons.push("Pressure class / SDR specified (+2)");
+      }
+      if (hasChainRole(inputs, "EPC", "MAIN_CONTRACTOR")) {
+        delta += 1;
+        reasons.push("Network contractor identified (+1)");
+      }
+      return { delta, reasons };
+    },
+    targetPage: "/engines/hdpe-mdpe",
+  },
+
+  EPC_CONTRACTOR: {
+    type: "EPC_CONTRACTOR",
+    label: LEAD_ENGINE_LABELS.EPC_CONTRACTOR,
+    leadType: "DOMESTIC",
+    briefing:
+      "This lead should be a contractor or EPC firm that has JUST WON work containing piping, water or MEP scope — an LOA, work order, L1 declaration, JV/consortium award or a subcontract package now being placed. These convert fastest because the budget already exists and the buyer is a company rather than a portal. Identify the winning firm, the project, the piping scope inside it, and the procurement contact. NEVER treat the headline contract value as addressable — only the pipe scope is. A general growth or share-price story is not an award.",
+    defaultGeographies: ["West Bengal", "Odisha"],
+    variantTemplates: {
+      CONTRACTOR_AWARD: "{geography} contractor bags order crore water pipeline project {year}",
+      ANNOUNCEMENT: "{geography} EPC company wins contract letter of award {year}",
+      PROCUREMENT: "{geography} contractor subcontract package plumbing piping tender {year}",
+      HIRING: "{geography} EPC contractor hiring procurement manager projects {year}",
+      VENDOR_REGISTRATION: "{geography} EPC contractor vendor registration supplier empanelment",
+      EXPANSION: "{geography} construction company order book projects won {year}",
+    },
+    prequalKeywords: {
+      demand: ["awarded", "wins", "bags", "order", "contract", "loa", "work order", "epc", "contractor", "consortium", "joint venture", "l1"],
+      disqualify: ["share price", "stock recommendation", "buy sell rating", "ipo allotment"],
+    },
+    productCategories: ["PVC/uPVC pipes", "HDPE/MDPE pipes", "PVCO/O-PVC pipes", "SWR pipes and drainage", "CPVC pipes and fittings"],
+    strategicProducts: ["PVCO/O-PVC pipes", "HDPE/MDPE pipes"],
+    personaPriorities: ["PROCUREMENT", "PURCHASE", "PROJECT", "OWNER_DIRECTOR", "MEP"],
+    scoringModifier: (inputs) => {
+      const reasons: string[] = [];
+      let delta = 0;
+      if (hasSignal(inputs, "CONTRACTOR_AWARD", "MEP_AWARD", "PLUMBING_AWARD")) {
+        delta += 4;
+        reasons.push("Award confirmed — budget already exists (+4)");
+      }
+      if (hasChainRole(inputs, "EPC", "MAIN_CONTRACTOR")) {
+        delta += 2;
+        reasons.push("Winning contractor identified (+2)");
+      }
+      if (inputs.opportunities.some((o) => o.confidence === "HIGH")) {
+        delta += 2;
+        reasons.push("Piping scope separated from headline contract value (+2)");
+      }
+      // An award with no identified pipe scope is a news story, not a lead.
+      if (inputs.opportunities.length === 0) {
+        delta -= 3;
+        reasons.push("No piping scope identified inside the won contract (-3)");
+      }
+      return { delta, reasons };
+    },
+    targetPage: "/engines/epc",
+  },
 };
 
 export function engineConfig(type: string): EngineConfig {
@@ -540,6 +783,11 @@ export const ENGINE_PAGE_SLUGS: Record<string, LeadEngineType> = {
   "suction-hose": "SUCTION_HOSE",
   tanks: "TANKS",
   pvco: "PVCO",
+  "plb-duct": "PLB_DUCT",
+  borewell: "BOREWELL_SYSTEMS",
+  swr: "SWR_DRAINAGE",
+  "hdpe-mdpe": "HDPE_MDPE",
+  epc: "EPC_CONTRACTOR",
 };
 
 // Stages considered "MEP/roofing package active" for procurement-timing scoring.

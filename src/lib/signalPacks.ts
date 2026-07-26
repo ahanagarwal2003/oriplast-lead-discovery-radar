@@ -460,16 +460,277 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
       "CSR-programme supply via the corporate sustainability team.",
     ],
   },
+
+  PLB_DUCT: {
+    engine: "PLB_DUCT",
+    productAliases: [
+      "PLB duct", "permanently lubricated duct", "PLB HDPE duct", "optical fibre duct",
+      "optic fiber duct", "telecom duct", "microduct", "DWC duct", "double wall corrugated duct",
+      "silicore duct", "HDPE conduit",
+    ],
+    internationalTerms: ["HDPE telecom duct", "microduct bundle", "fibre optic conduit", "silicore pipe"],
+    applications: [
+      "optical fibre cable laying", "BharatNet backbone", "FTTH rollout", "highway ducting",
+      "city gas distribution fibre", "railway telecom", "power utility fibre", "smart city ducting",
+    ],
+    standards: ["TEC GR/TX1-08/04", "IS 14930 Part 2", "silicore lining", "OD 40/33mm", "OD 50/42mm"],
+    buyerPersonas: ["telecom infrastructure contractor", "OFC laying contractor", "network rollout manager", "project procurement head"],
+    targetSectors: ["telecom", "broadband", "railways", "power transmission", "gas distribution", "highways", "smart cities"],
+    highIntentPhrases: [
+      "BharatNet phase tender", "optical fibre cable laying tender", "PLB duct procurement",
+      "OFC duct supply tender", "fibre rollout contract awarded", "duct laying work order",
+      "telecom duct supply and installation", "state fibre grid tender",
+    ],
+    stagePhrases: [...TENDER_STAGE_PHRASES, "route survey complete", "trenching underway", "duct laying in progress"],
+    // "duct" alone is dominated by HVAC. Without these the engine returns
+    // air-conditioning suppliers instead of telecom infrastructure.
+    negativeTerms: [
+      ...GENERIC_NEGATIVES, "air duct", "hvac duct", "ducting fabrication", "duct cleaning",
+      "ventilation duct", "chimney", "dryer vent", "sheet metal duct",
+    ],
+    competitorTerms: [...GENERIC_COMPETITORS, "duct manufacturer", "we produce PLB"],
+    geographyRules: {
+      priority: ["West Bengal", "Odisha", "Assam", "Bihar", "Jharkhand", "Uttar Pradesh"],
+      excluded: [],
+      note: "Follows national fibre programmes and state fibre grids; the Northeast is under-served and strategically open.",
+    },
+    typicalValue: { band: "HIGH", note: "Duct is bought by route-kilometre; a single BharatNet block can run to hundreds of km." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    evidenceRequirements: [
+      "A named fibre or duct package — not a general telecom expansion story.",
+      "Route length or duct specification (OD, silicore) stated or inferable.",
+      "A live bid date, or an awarded contractor to approach.",
+      "The buyer identified: the operator, the state agency, or the OFC contractor holding the package.",
+    ],
+    verificationQueries: [
+      "{entity} optical fibre cable laying tender duct",
+      "{entity} BharatNet package awarded contractor",
+      "{entity} PLB duct supply order specification",
+      "{entity} network rollout route km fibre",
+    ],
+    contactPersonas: ["Project Manager", "Procurement Head", "Network Rollout Manager", "General Manager Telecom"],
+    salesPlaybook: [
+      "Supply to the OFC laying contractor who won the package — they buy duct, the operator rarely does.",
+      "Approved-vendor enlistment with BSNL/RailTel/state fibre agencies ahead of the next phase.",
+      "Direct bid where the tender is for duct supply rather than turnkey laying.",
+      "Specification pitch on silicore/ID tolerance to the consultant designing the route.",
+    ],
+  },
+
+  BOREWELL_SYSTEMS: {
+    engine: "BOREWELL_SYSTEMS",
+    productAliases: [
+      "column pipe", "casing pipe", "screen pipe", "riser pipe", "submersible column pipe",
+      "uPVC borewell casing", "borewell pipe", "slotted pipe", "plain casing",
+    ],
+    internationalTerms: ["well casing", "drop pipe", "riser pipe", "borehole casing"],
+    applications: ["borewell", "tubewell", "submersible pump installation", "irrigation bore", "drinking water bore", "handpump"],
+    standards: ["IS 12818", "IS 4270", "ASTM F480", "CM/CS/CR class", "threaded square joint"],
+    buyerPersonas: ["borewell contractor", "submersible pump dealer", "pump OEM", "PHED engineer", "agriculture department officer"],
+    targetSectors: ["rural water supply", "agriculture", "irrigation", "pump distribution", "drilling contracting"],
+    highIntentPhrases: [
+      "borewell column pipe tender", "tubewell drilling tender", "submersible pump supply tender",
+      "Jal Jeevan Mission borewell package", "casing pipe procurement", "handpump tubewell contract",
+      "pump dealership opened", "drilling contractor awarded",
+    ],
+    stagePhrases: [...TENDER_STAGE_PHRASES, "drilling underway", "pump installation stage", "commissioning of tubewells"],
+    negativeTerms: [
+      ...GENERIC_NEGATIVES, "oil well", "gas well", "borewell recharge blog", "water astrology",
+      "borewell cleaning service", "rig for sale",
+    ],
+    competitorTerms: [...GENERIC_COMPETITORS, "column pipe manufacturer", "casing pipe manufacturer"],
+    geographyRules: {
+      priority: ["Bihar", "Uttar Pradesh", "Assam", "West Bengal", "Jharkhand", "Odisha", "Madhya Pradesh"],
+      excluded: [],
+      note: "Tracks groundwater dependence and Jal Jeevan Mission activity; demand is strongly seasonal around pre-monsoon drilling.",
+    },
+    typicalValue: { band: "MEDIUM", note: "Priced per metre and bought in bulk by contractors; a single JJM package covers hundreds of bores." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
+    evidenceRequirements: [
+      "A drilling or pump package with a stated bore count, depth or pipe length.",
+      "The pipe class or standard, since column pipe is specified by load rating.",
+      "A contractor, dealer or department to approach — the department rarely buys pipe directly.",
+    ],
+    verificationQueries: [
+      "{entity} tubewell borewell tender column pipe",
+      "{entity} Jal Jeevan Mission package awarded",
+      "{entity} submersible pump dealer distributor",
+      "{entity} drilling contractor bore depth specification",
+    ],
+    contactPersonas: ["Proprietor", "Purchase Manager", "Executive Engineer", "Contractor"],
+    salesPlaybook: [
+      "Stock-and-sell appointment with a submersible pump dealer — pipe follows the pump.",
+      "Supply to the drilling contractor holding a JJM or tubewell package.",
+      "OEM supply into a pump manufacturer's packaged column assembly.",
+      "PHED approved-make enlistment ahead of the next drilling season.",
+    ],
+  },
+
+  SWR_DRAINAGE: {
+    engine: "SWR_DRAINAGE",
+    productAliases: [
+      "SWR pipe", "soil waste rainwater pipe", "SWR fittings", "single socket pipe",
+      "double socket pipe", "soil pipe", "waste pipe", "PVC drainage pipe",
+    ],
+    internationalTerms: ["soil and waste system", "DWV pipe", "rainwater downpipe"],
+    applications: ["building soil and waste", "rainwater downpipe", "toilet drainage", "kitchen waste line", "sewer connection"],
+    standards: ["IS 13592", "Type A", "Type B", "IS 14735 fittings", "110mm", "75mm", "160mm"],
+    buyerPersonas: ["plumbing contractor", "builder", "sanitaryware dealer", "housing board engineer", "MEP contractor"],
+    targetSectors: ["residential housing", "affordable housing schemes", "hospitals", "hostels", "commercial towers", "municipal sanitation"],
+    highIntentPhrases: [
+      "plumbing package awarded", "sanitary works tender", "SWR pipe supply tender",
+      "soil waste rainwater piping tender", "drainage line laying contract", "housing scheme sanitary installation",
+      "internal plumbing work order", "toilet block construction tender",
+    ],
+    stagePhrases: [...TENDER_STAGE_PHRASES, "finishing stage", "internal plumbing underway", "sanitary fitting installation", "handover"],
+    negativeTerms: [...GENERIC_NEGATIVES, "drain cleaning", "plumber near me", "blocked drain service", "septic tank cleaning"],
+    competitorTerms: [...GENERIC_COMPETITORS, "SWR pipe manufacturer", "drainage pipe manufacturer"],
+    geographyRules: {
+      priority: ["West Bengal", "Odisha", "Assam", "Bihar", "Jharkhand", "Tripura"],
+      excluded: [],
+      note: "High-volume, freight-sensitive and price-competitive; prioritise states within economical road distance.",
+    },
+    typicalValue: { band: "MEDIUM", note: "Low unit value, high volume — judge on tower or unit count, not on a single order." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
+    evidenceRequirements: [
+      "A building or scheme at a stage where sanitary piping is actually bought — finishing, not foundation.",
+      "Unit, tower or toilet-block count, so the volume is real rather than assumed.",
+      "The plumbing contractor or dealer route, since the developer rarely buys pipe directly.",
+    ],
+    verificationQueries: [
+      "{entity} plumbing sanitary package contractor awarded",
+      "{entity} housing scheme units toilet blocks",
+      "{entity} SWR drainage pipe tender specification",
+      "{entity} project finishing stage handover {year}",
+    ],
+    contactPersonas: ["Plumbing Contractor", "Purchase Manager", "Site Engineer", "Proprietor"],
+    salesPlaybook: [
+      "Quote the plumbing contractor once the sanitary package is awarded.",
+      "Dealer appointment where sanitaryware is already stocked but SWR is a competitor's.",
+      "Housing-board or municipal approved-make enlistment for scheme work.",
+      "Rate contract with a builder running several towers.",
+    ],
+  },
+
+  HDPE_MDPE: {
+    engine: "HDPE_MDPE",
+    productAliases: [
+      "HDPE pipe", "MDPE pipe", "PE 63", "PE 80", "PE 100", "PE 4710", "polyethylene pipe",
+      "coiled HDPE pipe", "HDPE coil", "butt fusion fitting", "electrofusion fitting",
+    ],
+    internationalTerms: ["PE100 pipe", "polyethylene pressure pipe", "yellow gas pipe", "MDPE service pipe"],
+    applications: [
+      "water distribution", "gas distribution", "city gas network", "irrigation main",
+      "sewerage rising main", "effluent line", "cable duct", "mining slurry",
+    ],
+    // MDPE yellow is the gas grade. Naming the standards is what separates a
+    // real distribution package from generic "pipeline" news.
+    standards: ["IS 4984", "IS 14885", "ISO 4427", "PN 6", "PN 10", "PN 16", "SDR 11", "SDR 17"],
+    buyerPersonas: ["city gas distribution licensee", "PHED engineer", "irrigation department", "water EPC contractor", "gas network contractor"],
+    targetSectors: ["city gas distribution", "rural water supply", "irrigation", "sewerage", "mining", "industrial effluent"],
+    highIntentPhrases: [
+      "city gas distribution network tender", "MDPE pipe supply tender", "PNG network rollout",
+      "HDPE pipe procurement water supply", "PE 100 pipeline tender", "gas distribution contractor awarded",
+      "Jal Jeevan Mission distribution package", "CGD authorisation geographical area",
+    ],
+    stagePhrases: [...TENDER_STAGE_PHRASES, "DPR approved", "network rollout underway", "charging of network"],
+    negativeTerms: [...GENERIC_NEGATIVES, "plastic recycling", "scrap", "pipe bending machine", "hdpe sheet"],
+    competitorTerms: [...GENERIC_COMPETITORS, "HDPE pipe manufacturer", "PE pipe plant"],
+    geographyRules: {
+      priority: ["West Bengal", "Odisha", "Assam", "Bihar", "Uttar Pradesh", "Jharkhand", "Madhya Pradesh"],
+      excluded: [],
+      note: "Gas distribution follows PNGRB-authorised geographical areas; water follows JJM. The two have different buyers and should not be conflated.",
+    },
+    typicalValue: { band: "HIGH", note: "Network packages run to crores; MDPE gas work additionally requires PNGRB-compliant grades." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    evidenceRequirements: [
+      "Whether it is GAS or WATER — the grade, colour and approval path differ entirely.",
+      "Pressure class or SDR, since PE is specified by rating rather than diameter alone.",
+      "A live package with a bid date, or the appointed network contractor.",
+    ],
+    verificationQueries: [
+      "{entity} city gas distribution network MDPE tender",
+      "{entity} HDPE pipe supply water distribution package",
+      "{entity} PNGRB geographical area authorisation rollout",
+      "{entity} pipeline contractor awarded PE 100",
+    ],
+    contactPersonas: ["Procurement Head", "Executive Engineer", "Project Manager", "Network Rollout Manager"],
+    salesPlaybook: [
+      "Direct bid on a distribution package where the grade and class match.",
+      "Supply to the appointed network contractor once the CGD or JJM award is public.",
+      "PNGRB/utility approved-vendor enlistment — gas work is gated on it.",
+      "Specification conversion from DI or GI at the DPR stage.",
+    ],
+  },
+
+  EPC_CONTRACTOR: {
+    engine: "EPC_CONTRACTOR",
+    // Not a product engine. It hunts firms that have just WON work with piping
+    // scope — the fastest-converting private lead there is, because the budget
+    // already exists and the buyer is a company rather than a portal.
+    productAliases: ["piping package", "MEP package", "plumbing package", "water package", "pipe supply scope"],
+    internationalTerms: ["mechanical package", "MEP subcontract", "piping subcontract"],
+    applications: ["EPC contract", "turnkey project", "subcontract package", "supply and installation"],
+    standards: ["BOQ", "LOA", "work order", "letter of intent", "JV agreement"],
+    buyerPersonas: ["EPC procurement head", "MEP contractor", "civil contractor", "PMC", "subcontractor"],
+    targetSectors: ["water infrastructure", "industrial construction", "housing", "commercial", "highways", "power"],
+    highIntentPhrases: [
+      "bags order worth crore", "wins contract for", "letter of award received", "work order received",
+      "emerges lowest bidder", "L1 bidder declared", "consortium wins", "joint venture awarded",
+      "order book crore", "subcontract package floated", "EPC contract awarded",
+    ],
+    stagePhrases: ["LOA issued", "work order placed", "mobilisation", "procurement underway", "subcontracting stage"],
+    negativeTerms: [...GENERIC_NEGATIVES, "share price", "stock recommendation", "buy sell rating", "quarterly results analysis", "IPO"],
+    competitorTerms: GENERIC_COMPETITORS,
+    geographyRules: {
+      priority: ["West Bengal", "Odisha", "Assam", "Bihar", "Jharkhand", "Chhattisgarh", "Uttar Pradesh"],
+      excluded: [],
+      note: "The contractor's registered office matters less than where the won project sits — search on project geography.",
+    },
+    typicalValue: { band: "HIGH", note: "Only the piping scope is addressable — never the headline contract value the article quotes." },
+    validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    evidenceRequirements: [
+      "A specific award — LOA, work order or L1 declaration — not a general growth story.",
+      "Piping, water or MEP scope inside the won contract, separated from headline value.",
+      "The contractor named, with a procurement route into it.",
+      "Recent enough that procurement has not already been placed.",
+    ],
+    verificationQueries: [
+      "{entity} letter of award work order piping scope",
+      "{entity} order book projects won {year}",
+      "{entity} procurement head contact vendor registration",
+      "{entity} subcontract package plumbing water supply",
+    ],
+    contactPersonas: ["Procurement Head", "Purchase Manager", "Project Manager", "Director"],
+    salesPlaybook: [
+      "Approach the winning contractor's procurement cell while the package is still unplaced.",
+      "Vendor registration with EPC majors so the next award is reachable.",
+      "Rate contract across the contractor's order book rather than one project.",
+      "Technical meeting where the won scope allows a material substitution.",
+    ],
+  },
 };
 
 export function signalPack(engine: string): SignalPack {
   return SIGNAL_PACKS[engine as LeadEngineType] ?? SIGNAL_PACKS.DOMESTIC_PROJECT;
 }
 
-/** Negative terms as search-engine exclusions: `-job -vacancy …` */
+/**
+ * Negative terms as search-engine exclusions: `-job -vacancy …`
+ *
+ * Engine-specific terms come FIRST. Every pack starts with the shared generic
+ * list, so a naive slice returned `-job -vacancy -recruitment …` and truncated
+ * away the exclusions that actually decide the result set — for PLB_DUCT,
+ * `-"air duct" -hvac` is the difference between telecom infrastructure and air
+ * conditioning suppliers, and it was being dropped every time.
+ */
 export function negativeQuerySuffix(engine: string, limit = 8): string {
-  return signalPack(engine)
-    .negativeTerms.slice(0, limit)
+  const terms = signalPack(engine).negativeTerms;
+  const generic = new Set<string>(GENERIC_NEGATIVES);
+  const specific = terms.filter((t) => !generic.has(t));
+  const shared = terms.filter((t) => generic.has(t));
+  return [...specific, ...shared]
+    .slice(0, limit)
     .map((t) => `-${t.includes(" ") ? `"${t}"` : t}`)
     .join(" ");
 }
