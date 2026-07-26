@@ -50,3 +50,15 @@ prisma/*.db
 
 # personal Claude Code settings
 .claude/settings.local*.json
+
+# Benchmark source workbooks. These hold real customer contact data and must
+# never be committed; the derived cases.json is scrubbed of contact fields.
+benchmarks/raw/
+
+# Filesystem-sync artifacts ("foo 2.ts"). They shadow real modules and get
+# collected by vitest as phantom duplicate suites.
+*[[:space:]]2.ts
+*[[:space:]]2.tsx
+*[[:space:]]2.sql
+*[[:space:]]2.md
+*[[:space:]]2.json

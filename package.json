@@ -7,7 +7,10 @@
     "build": "NODE_EXTRA_CA_CERTS=./certs/node-ca-bundle.pem next build --turbopack",
     "start": "NODE_EXTRA_CA_CERTS=./certs/node-ca-bundle.pem next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "benchmark:build": "tsx scripts/build-benchmark.ts",
+    "eval:leads": "tsx scripts/eval-lead-quality.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",
