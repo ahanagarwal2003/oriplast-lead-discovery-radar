@@ -62,3 +62,6 @@ benchmarks/raw/
 *[[:space:]]2.sql
 *[[:space:]]2.md
 *[[:space:]]2.json
+
+# Local database backups taken before destructive scripts
+backups/
