@@ -14,6 +14,7 @@ const NAV_SECTIONS: { title: string; items: { href: string; label: string; icon:
       { href: "/", label: "Discovery Dashboard", icon: "📡" },
       { href: "/campaigns", label: "Search Campaigns", icon: "🔍" },
       { href: "/source-review", label: "Source Review Queue", icon: "📋" },
+      { href: "/tenders", label: "Tender Notices", icon: "📜" },
     ],
   },
   {

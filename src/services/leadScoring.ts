@@ -661,7 +661,14 @@ function evaluateCaps(inputs: LeadQualificationInputs, intent: number, evidenceC
   if (inputs.entity?.role === "COMPETITOR" || inputs.entity?.role === "SELLER") {
     add("CAP_SUSPECTED_COMPETITOR", `Entity classified as ${inputs.entity.role} — routed out of the buyer pipeline.`);
   }
-  if (inputs.evidence?.isReconstructed || (signals.length > 0 && signals.every((s) => !s.sourceUrl))) {
+  // An explicit isReconstructed verdict wins; the "no URL anywhere" test is only
+  // a fallback for callers that never made the judgement. They are not the same
+  // question: a tender imported from an official portal carries its reference
+  // number and is entirely traceable even when the export omits a URL column,
+  // whereas a web claim with no link genuinely cannot be checked.
+  const untraceable =
+    inputs.evidence?.isReconstructed ?? (signals.length > 0 && signals.every((s) => !s.sourceUrl));
+  if (untraceable) {
     add("CAP_RECONSTRUCTED_SOURCE", "No traceable source link for the supporting claims.");
   }
   if (isPast(inputs.timing?.deadline, asOf) && !inputs.timing?.verifiedExtension) {

@@ -13,6 +13,7 @@ const TOOL_NOTES: Record<string, string> = {
   CLAY: "Primary enrichment. Needs CLAY_API_KEY and CLAY_WEBHOOK_URL (Clay table webhook); enriched data returns via /api/webhooks/clay.",
   APOLLO: "Person-level contacts for the best leads only (score ≥ 85, after Clay, only if a decision-maker is still missing).",
   NIMBLE: "Optional CRM/contact intelligence — stubbed, manual-only in MVP.",
+  TENDER_PORTAL: "Official tender notices. data.gov.in is a live API and needs DATA_GOV_IN_API_KEY; CPPP and state NIC portals publish HTML only, so those are imports, not live integrations.",
 };
 
 export default async function SettingsPage() {

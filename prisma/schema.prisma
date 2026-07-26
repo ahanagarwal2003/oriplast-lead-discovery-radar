@@ -1273,3 +1273,71 @@ model AppUser {
 
   @@index([role])
 }
+
+/// A tender notice from an official procurement portal.
+///
+/// Kept as a first-class record rather than squeezed into RawSearchResult: a
+/// tender already IS a structured opportunity with a reference number, an
+/// issuing authority and a hard deadline, whereas a search result is an
+/// unstructured page that might mention one. Flattening the two is what let
+/// aggregator listings pose as opportunities in the first place.
+model TenderNotice {
+  id            String   @id @default(cuid())
+  /// Which adapter produced this — see TENDER_SOURCES.
+  sourceKey     String
+  /// LIVE_API | CRAWLED | IMPORTED | MANUAL_REVIEW
+  acquisition   String   @default("IMPORTED")
+  /// Normalised NIT/tender reference. Unique per source: re-syncing must update
+  /// rather than duplicate, which is the bug the raw-result queue already had.
+  referenceKey  String
+  referenceRaw  String?
+  title         String
+  authority     String?
+  /// Official detail page or document, when the source gives one.
+  url           String?
+  description   String?
+  /// ISO date. The single most valuable field a tender carries — it is what
+  /// makes freshness checkable instead of guessed.
+  closingDate   String?
+  publishedDate String?
+  valueText     String?
+  emdText       String?
+  state         String?
+  country       String   @default("India")
+  /// JSON string[] of matched Ori-Plast product categories.
+  productMatch  String?
+  /// Engine this tender was matched to, when relevance scoring found one.
+  engineType    String?
+  /// Why it was kept or skipped, for the research trace.
+  relevanceNote String?
+  relevant      Boolean  @default(false)
+  /// PENDING | PROMOTED | DISMISSED
+  status        String   @default("PENDING")
+  leadId        String?
+  raw           String?
+  fetchedAt     DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([sourceKey, referenceKey])
+  @@index([status])
+  @@index([closingDate])
+  @@index([relevant])
+}
+
+/// One execution of a tender-portal sync or import.
+model TenderSyncRun {
+  id          String    @id @default(cuid())
+  sourceKey   String
+  acquisition String
+  status      String    @default("RUNNING") // RUNNING | COMPLETED | FAILED
+  fetched     Int       @default(0)
+  created     Int       @default(0)
+  updated     Int       @default(0)
+  relevant    Int       @default(0)
+  error       String?
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  @@index([sourceKey])
+}

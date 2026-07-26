@@ -833,7 +833,9 @@ export const MESSAGE_TYPE_LABELS: Record<MessageType, string> = {
   FOLLOW_UP: "Follow-up Message",
 };
 
-export const CONNECTOR_TOOLS = ["TAVILY", "FIRECRAWL", "LLM", "CLAY", "APOLLO", "NIMBLE"] as const;
+// TENDER_PORTAL is its own tool so tender fetches are not accounted as Tavily
+// searches — that would inflate Tavily's call count and distort cost-per-lead.
+export const CONNECTOR_TOOLS = ["TAVILY", "FIRECRAWL", "LLM", "CLAY", "APOLLO", "NIMBLE", "TENDER_PORTAL"] as const;
 export type ConnectorTool = (typeof CONNECTOR_TOOLS)[number];
 
 // Settings keys + defaults (spec-mandated credit controls)
