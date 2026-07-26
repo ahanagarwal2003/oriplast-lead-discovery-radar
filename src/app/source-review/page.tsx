@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getSettingInt } from "@/lib/settings";
 import { PageTitle, Table, Td } from "@/components/Table";
@@ -63,22 +64,40 @@ const VIEW_ORDER: ViewKey[] = [
   "ALL",
 ];
 
+/** Sort orders. Chronological matters because results arrive in campaign-run
+ *  batches: reviewing a run together is far easier than meeting its results
+ *  scattered through a score-ranked list. */
+const SORTS = {
+  SCORE: { label: "Best first", orderBy: [{ preScore: "desc" }, { discoveredAt: "desc" }] },
+  NEWEST: { label: "Newest first", orderBy: [{ discoveredAt: "desc" }] },
+  OLDEST: { label: "Oldest first", orderBy: [{ discoveredAt: "asc" }] },
+} as const satisfies Record<string, { label: string; orderBy: Prisma.RawSearchResultOrderByWithRelationInput[] }>;
+
+type SortKey = keyof typeof SORTS;
+const SORT_ORDER: SortKey[] = ["SCORE", "NEWEST", "OLDEST"];
+
 export default async function SourceReviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; view?: string; page?: string }>;
+  searchParams: Promise<{ status?: string; view?: string; page?: string; campaign?: string; sort?: string }>;
 }) {
   const params = await searchParams;
   // `status` was the original query param; keep honouring it so existing links work.
   const requested = params.view ?? params.status ?? "NEEDS_REVIEW";
   const view: ViewKey = requested in VIEWS ? (requested as ViewKey) : "NEEDS_REVIEW";
   const page = Math.max(1, Number(params.page ?? 1) || 1);
-  const where: Prisma.RawSearchResultWhereInput = VIEWS[view].where;
+  const sort: SortKey = params.sort && params.sort in SORTS ? (params.sort as SortKey) : "SCORE";
+  const campaignId = params.campaign && params.campaign !== "ALL" ? params.campaign : null;
 
-  const [results, total, minFirecrawl, recs, counts] = await Promise.all([
+  // Campaign scope applies to the view counts too, so the numbers on the filter
+  // chips describe what you are actually looking at rather than the whole table.
+  const scope: Prisma.RawSearchResultWhereInput = campaignId ? { run: { campaignId } } : {};
+  const where: Prisma.RawSearchResultWhereInput = { ...VIEWS[view].where, ...scope };
+
+  const [results, total, minFirecrawl, recs, counts, campaignRows] = await Promise.all([
     prisma.rawSearchResult.findMany({
       where,
-      orderBy: [{ preScore: "desc" }, { discoveredAt: "desc" }],
+      orderBy: [...SORTS[sort].orderBy],
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
       include: {
@@ -91,14 +110,48 @@ export default async function SourceReviewPage({
     getSettingInt("minScoreForFirecrawl"),
     prisma.agentRecommendation.findMany({ where: { queue: "SOURCE_REVIEW", status: "PENDING" } }),
     Promise.all(
-      VIEW_ORDER.map(async (k) => [k, await prisma.rawSearchResult.count({ where: VIEWS[k].where })] as const)
+      VIEW_ORDER.map(async (k) => [k, await prisma.rawSearchResult.count({ where: { ...VIEWS[k].where, ...scope } })] as const)
     ),
+    // Only campaigns that actually produced results — a dropdown of 36 mostly
+    // empty campaigns is harder to use than no dropdown at all.
+    prisma.rawSearchResult.groupBy({ by: ["runId"], _count: { _all: true } }),
   ]);
+
+  // groupBy can only group by runId, so fold runs up into their campaigns.
+  const runs = await prisma.discoveryRun.findMany({
+    where: { id: { in: campaignRows.map((r) => r.runId) } },
+    select: { id: true, campaignId: true, campaign: { select: { name: true, engineType: true } } },
+  });
+  const runToCampaign = new Map(runs.map((r) => [r.id, r]));
+  const campaignTotals = new Map<string, { name: string; engineType: string; count: number }>();
+  for (const row of campaignRows) {
+    const run = runToCampaign.get(row.runId);
+    if (!run) continue;
+    const entry = campaignTotals.get(run.campaignId) ?? { name: run.campaign.name, engineType: run.campaign.engineType, count: 0 };
+    entry.count += row._count._all;
+    campaignTotals.set(run.campaignId, entry);
+  }
+  const campaigns = [...campaignTotals.entries()]
+    .map(([id, v]) => ({ id, ...v }))
+    .sort((a, b) => b.count - a.count);
+  const activeCampaign = campaignId ? campaignTotals.get(campaignId) : null;
 
   const recByTarget = new Map(recs.map((r) => [r.targetId, r]));
   const countFor = (k: ViewKey) => counts.find(([key]) => key === k)?.[1] ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const href = (k: ViewKey, p = 1) => `/source-review?view=${k}${p > 1 ? `&page=${p}` : ""}`;
+  // Every control preserves the others, so narrowing by campaign then switching
+  // sort does not silently reset the campaign.
+  const href = (over: { view?: ViewKey; page?: number; campaign?: string | null; sort?: SortKey }) => {
+    const q = new URLSearchParams();
+    q.set("view", over.view ?? view);
+    const c = over.campaign === undefined ? campaignId : over.campaign;
+    if (c) q.set("campaign", c);
+    const st = over.sort ?? sort;
+    if (st !== "SCORE") q.set("sort", st);
+    const p = over.page ?? 1;
+    if (p > 1) q.set("page", String(p));
+    return `/source-review?${q.toString()}`;
+  };
 
   return (
     <div>
@@ -108,6 +161,42 @@ export default async function SourceReviewPage({
         actions={<AgentTriageButton queue="SOURCE_REVIEW" />}
       />
 
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-3">
+        <span className="text-xs font-medium text-slate-500">Campaign</span>
+        <div className="flex flex-wrap gap-1">
+          <Link
+            href={href({ campaign: null })}
+            className={`rounded px-2 py-1 text-xs ${!campaignId ? "bg-slate-800 text-white" : "border border-slate-200 text-slate-600 hover:bg-slate-100"}`}
+          >
+            All campaigns
+          </Link>
+          {campaigns.map((c) => (
+            <Link
+              key={c.id}
+              href={href({ campaign: c.id })}
+              title={c.name}
+              className={`rounded px-2 py-1 text-xs ${c.id === campaignId ? "bg-slate-800 text-white" : "border border-slate-200 text-slate-600 hover:bg-slate-100"}`}
+            >
+              {c.name.length > 34 ? `${c.name.slice(0, 34)}…` : c.name}
+              <span className={`ml-1 tabular-nums ${c.id === campaignId ? "text-slate-300" : "text-slate-400"}`}>{c.count}</span>
+            </Link>
+          ))}
+        </div>
+
+        <span className="ml-auto text-xs font-medium text-slate-500">Sort</span>
+        <div className="flex gap-1">
+          {SORT_ORDER.map((k) => (
+            <Link
+              key={k}
+              href={href({ sort: k })}
+              className={`rounded px-2 py-1 text-xs ${k === sort ? "bg-slate-800 text-white" : "border border-slate-200 text-slate-600 hover:bg-slate-100"}`}
+            >
+              {SORTS[k].label}
+            </Link>
+          ))}
+        </div>
+      </div>
+
       <div className="mb-3 flex flex-wrap gap-1.5">
         {VIEW_ORDER.map((k) => {
           const active = k === view;
@@ -115,7 +204,7 @@ export default async function SourceReviewPage({
           return (
             <a
               key={k}
-              href={href(k)}
+              href={href({ view: k })}
               className={`rounded-full px-3 py-1 text-xs font-medium transition ${
                 active
                   ? "bg-blue-600 text-white"
@@ -133,6 +222,7 @@ export default async function SourceReviewPage({
 
       <p className="mb-4 text-xs text-slate-500">
         {VIEWS[view].hint}
+        {activeCampaign && <> Scoped to <span className="font-medium text-slate-700">{activeCampaign.name}</span>.</>}
         {total > 0 && (
           <>
             {" "}
@@ -142,7 +232,7 @@ export default async function SourceReviewPage({
       </p>
 
       <Table
-        headers={["Campaign / Query", "Result", "Product match", "Pre-score", "Dup risk", "Status", "Actions"]}
+        headers={["Discovered", "Campaign / Query", "Result", "Product match", "Pre-score", "Dup risk", "Status", "Actions"]}
         empty={!results.length}
       >
         {results.map((r) => {
@@ -152,7 +242,11 @@ export default async function SourceReviewPage({
           const rec = recByTarget.get(r.id);
           const source = assessSource(r.url);
           return (
-            <tr key={r.id} className="hover:bg-slate-50">
+            <tr key={r.id} className="align-top hover:bg-slate-50">
+              <Td className="whitespace-nowrap text-xs text-slate-500">
+                {r.discoveredAt.toISOString().slice(0, 10)}
+                <div className="text-[10px] text-slate-400">{r.discoveredAt.toISOString().slice(11, 16)}</div>
+              </Td>
               <Td className="max-w-48">
                 <div className="text-xs font-medium text-slate-700">{r.run.campaign.name}</div>
                 <div className="truncate text-xs text-slate-400" title={r.query}>{r.query}</div>
@@ -222,7 +316,7 @@ export default async function SourceReviewPage({
       {pages > 1 && (
         <div className="mt-4 flex items-center gap-2 text-xs">
           {page > 1 && (
-            <a href={href(view, page - 1)} className="rounded border border-slate-200 bg-white px-2.5 py-1 text-slate-600 hover:bg-slate-100">
+            <a href={href({ page: page - 1 })} className="rounded border border-slate-200 bg-white px-2.5 py-1 text-slate-600 hover:bg-slate-100">
               ← Previous
             </a>
           )}
@@ -230,7 +324,7 @@ export default async function SourceReviewPage({
             Page {page} of {pages}
           </span>
           {page < pages && (
-            <a href={href(view, page + 1)} className="rounded border border-slate-200 bg-white px-2.5 py-1 text-slate-600 hover:bg-slate-100">
+            <a href={href({ page: page + 1 })} className="rounded border border-slate-200 bg-white px-2.5 py-1 text-slate-600 hover:bg-slate-100">
               Next →
             </a>
           )}
