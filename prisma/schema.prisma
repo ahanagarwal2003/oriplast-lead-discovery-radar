@@ -149,6 +149,16 @@ model Company {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  // --- Blocking keys for entity resolution. Indexed so a duplicate check
+  // fetches only the handful of rows sharing a key, instead of scanning the
+  // first N accounts and silently missing everything past the ceiling.
+  domainKey String?
+  emailKey  String?
+  phoneKey  String?
+  /// First two tokens of the normalised name, so spelling variations of the
+  /// same company still land in the same block.
+  nameKey   String?
+
   // ---- Account universe (v3) ----
   lifecycleStage          String    @default("UNIVERSE_RECORD") // AccountLifecycleStage
   accountType             String? // ACCOUNT_TYPES (STRATEGIC | PROJECT | DEALER | …)
@@ -193,6 +203,10 @@ model Company {
   @@index([lifecycleStage])
   @@index([originSource])
   @@index([fitBand])
+  @@index([domainKey])
+  @@index([emailKey])
+  @@index([phoneKey])
+  @@index([nameKey])
 }
 
 model DiscoveredLead {
@@ -251,6 +265,9 @@ model DiscoveredLead {
 
   // --- v3 qualification. `score`/`priorityBand` above stay as derived display
   // values so existing pages and badges keep working; `leadClass` is the truth.
+  /// Normalised tender/NIT/project reference. Two records citing the same
+  /// reference are the same procurement event, however differently titled.
+  opportunityKey         String?
   leadClass              String   @default("RESEARCH_ONLY") // LeadClass
   accountFitScore        Int      @default(0)
   opportunityIntentScore Int      @default(0)
@@ -287,6 +304,9 @@ model DiscoveredLead {
   historicalRequirements HistoricalRequirement[]
   accountProfile         AccountDemandProfile?
   pilotOpportunities     PilotOpportunity[]
+
+  @@index([opportunityKey])
+  @@index([leadClass])
 }
 
 model EvidenceSignal {
@@ -790,6 +810,12 @@ model DirectoryRecord {
   company             String
   industryCode        String?
   geography           String?
+  /// Structured geography. `geography` above is the original free text; these
+  /// preserve what normalizeRow parsed, so promotion no longer has to guess a
+  /// country and default every record to India.
+  city                String?
+  state               String?
+  country             String?
   website             String?
   contactName         String?
   role                String?
@@ -1119,4 +1145,33 @@ model AgentRecommendation {
 
   @@unique([queue, targetId])
   @@index([queue, status])
+}
+
+/// Auditable record of every account/opportunity merge, with enough state to
+/// undo one. Merges were previously irreversible: mergeLeads() re-parented
+/// child rows and rejected the loser with only a free-text note, so a wrong
+/// merge could not be unwound and the reviewer had no way to see what moved.
+model MergeEvent {
+  id            String    @id @default(cuid())
+  /// ACCOUNT | OPPORTUNITY
+  entityType    String
+  /// The surviving row.
+  keepId        String
+  /// The row merged away.
+  mergedId      String
+  confidence    String    @default("HIGH") // NONE | LOW | MEDIUM | HIGH
+  matchedFields String? // JSON string[]
+  /// JSON snapshot of the fields the merge overwrote on the survivor, plus the
+  /// child-row ids that were re-parented — everything undo needs.
+  undoPayload   String?
+  mergedBy      String    @default("SYSTEM") // SYSTEM | agent name | user
+  /// Set when a human reverses the merge.
+  undoneAt      DateTime?
+  undoneBy      String?
+  note          String?
+  createdAt     DateTime  @default(now())
+
+  @@index([entityType, keepId])
+  @@index([mergedId])
+  @@index([undoneAt])
 }

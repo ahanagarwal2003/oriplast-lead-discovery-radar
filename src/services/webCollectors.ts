@@ -7,6 +7,8 @@
 // preserved. Promotion creates an Account Universe Record — no enrichment.
 
 import { prisma } from "@/lib/prisma";
+import { accountKeyColumns } from "./entityResolution";
+import { resolveGeography } from "@/lib/geography";
 import { parseCsv, findAccountDuplicate } from "./directoryImport";
 import { normalizeDomain } from "./deduplication";
 import { recomputeAccountFit } from "./industryCodes";
@@ -163,7 +165,15 @@ export async function promoteCollectorRecord(recordId: string): Promise<{ ok: tr
   const name = rec.company ?? rec.title;
   if (!name) return { ok: false, error: "Record has no company/title to promote." };
 
-  const dup = await findAccountDuplicate({ company: name, website: rec.sourceUrl, state: rec.geography });
+  // Collector geography is free text ("Nairobi, Kenya"), so resolve it rather
+  // than dropping it into `state` and stamping India on the country.
+  const collectorGeo = resolveGeography({ geography: rec.geography });
+  const dup = await findAccountDuplicate({
+    company: name,
+    website: rec.sourceUrl,
+    state: collectorGeo.state,
+    country: collectorGeo.country,
+  });
   let companyId: string;
   let created = false;
   if (dup.confidence === "HIGH" && dup.companyId) {
@@ -174,10 +184,12 @@ export async function promoteCollectorRecord(recordId: string): Promise<{ ok: tr
         name: name.slice(0, 120),
         website: rec.sourceUrl ?? null,
         domain: rec.sourceUrl ? normalizeDomain(rec.sourceUrl) : null,
-        state: rec.geography ?? null,
-        country: "India",
+        state: collectorGeo.state,
+        country: collectorGeo.country,
+        city: collectorGeo.city,
         lifecycleStage: "UNIVERSE_RECORD",
         originSource: "COLLECTOR",
+        ...accountKeyColumns({ name: name.slice(0, 120), website: rec.sourceUrl }),
       },
     });
     companyId = company.id;

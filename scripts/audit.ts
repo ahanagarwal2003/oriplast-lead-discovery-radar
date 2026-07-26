@@ -309,6 +309,23 @@ async function main() {
   }
   check("Every enriched lead has a human ENRICH_APPROVE decision", enrichedWithoutApproval === 0, enrichedWithoutApproval ? `${enrichedWithoutApproval} enriched w/o approval` : undefined);
 
+  // ---- Phase 4: entity resolution integrity.
+  // An account with no nameKey is invisible to every duplicate check, because
+  // blocking matches on shared keys and NULL shares nothing. This is the safety
+  // net for a future create-site that forgets accountKeyColumns().
+  const accountsWithoutKeys = await prisma.company.count({ where: { nameKey: null, NOT: { name: "" } } });
+  check("Every account has a name blocking key", accountsWithoutKeys === 0, accountsWithoutKeys ? `${accountsWithoutKeys} account(s) invisible to dedup — run scripts/backfill-keys.ts` : undefined);
+
+  // The India-default bug: a foreign city/state stamped as an Indian account.
+  const indianWithForeignState = await prisma.company.count({
+    where: { country: "India", state: { in: ["Kenya", "Bangladesh", "UAE", "Nigeria", "Oman", "Qatar", "Sri Lanka", "Nepal", "Tanzania", "Ghana", "Uganda"] } },
+  });
+  check("No account has India as country with a foreign state", indianWithForeignState === 0, indianWithForeignState ? `${indianWithForeignState} mis-localised account(s)` : undefined);
+
+  // Merges must remain reversible.
+  const merges = await prisma.mergeEvent.count({ where: { undoneAt: null, undoPayload: null } });
+  check("Every live merge has an undo payload", merges === 0, merges ? `${merges} irreversible merge(s)` : undefined);
+
   console.log(failures === 0 ? "\nAUDIT CLEAN" : `\nAUDIT FAILED: ${failures} check(s)`);
   if (failures > 0) process.exitCode = 1;
 }

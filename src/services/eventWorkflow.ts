@@ -5,6 +5,8 @@
 // never receive outreach; non-consented visitor databases are rejected.
 
 import { prisma } from "@/lib/prisma";
+import { accountKeyColumns } from "./entityResolution";
+import { resolveGeography } from "@/lib/geography";
 import { parseCsv, normalizeRow, findAccountDuplicate } from "./directoryImport";
 import { matchProducts } from "./productMatching";
 import { EVENT_LEAD_SOURCES, CONSENT_STATUSES } from "@/lib/constants";
@@ -99,7 +101,9 @@ export async function promoteEventLead(eventLeadId: string): Promise<{ ok: true;
   if (lead.consentStatus === "OPTED_OUT") return { ok: false, error: "Lead is opted out — cannot promote or contact." };
   if (lead.companyId) return { ok: false, error: "Already promoted to an account." };
 
-  const dup = await findAccountDuplicate({ company: lead.company, email: lead.email });
+  const campaign = await prisma.eventCampaign.findUnique({ where: { id: lead.eventCampaignId }, select: { location: true } });
+  const eventGeo = resolveGeography({ geography: campaign?.location });
+  const dup = await findAccountDuplicate({ company: lead.company, email: lead.email, phone: lead.phone, country: eventGeo.country, state: eventGeo.state });
   let companyId: string;
   let created = false;
   if (dup.confidence === "HIGH" && dup.companyId) {
@@ -110,9 +114,16 @@ export async function promoteEventLead(eventLeadId: string): Promise<{ ok: true;
         name: lead.company,
         email: lead.email ?? null,
         phone: lead.phone ?? null,
-        country: "India",
+        // An event lead carries no geography of its own, so fall back to the
+        // event's location. A trade fair in Dubai must not stamp India on its
+        // attendees, and an unresolvable location leaves country null rather
+        // than asserting one.
+        country: eventGeo.country,
+        state: eventGeo.state,
+        city: eventGeo.city,
         lifecycleStage: "UNIVERSE_RECORD",
         originSource: "EVENT",
+        ...accountKeyColumns({ name: lead.company, email: lead.email, phone: lead.phone }),
       },
     });
     companyId = company.id;

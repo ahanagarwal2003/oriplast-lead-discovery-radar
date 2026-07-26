@@ -21,6 +21,8 @@ import { analyzeWithRules, analyzeLeadSource, applyAnalysis, prequalifyResultLLM
 import { verifyLead, prequalifyResult } from "./verification";
 import { findDuplicates, highestRisk, normalizeDomain } from "./deduplication";
 import { findAccountDuplicate } from "./directoryImport";
+import { accountKeyColumns } from "./entityResolution";
+import { resolveGeography } from "@/lib/geography";
 import { generateMessage } from "./messageGeneration";
 import { pickVariantsForRun, substituteRunTimePlaceholders } from "./queryVariants";
 import { verifyCandidate, constructSalesRoute } from "./verificationFunnel";
@@ -623,6 +625,9 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
     country: campaign.leadType === "EXPORT" ? geoGuess : undefined,
   });
   const website = domain ? `https://${normalizeDomain(domain)}` : null;
+  const accountGeo = resolveGeography(
+    campaign.leadType === "EXPORT" ? { country: geoGuess } : { state: geoGuess, geography: geoGuess }
+  );
   let company;
   if (accountDup.confidence === "HIGH" && accountDup.companyId) {
     // Attach to the canonical account: backfill missing contact fields (never
@@ -639,6 +644,15 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
         phone: existing.phone ?? phone,
         accountType: existing.accountType ?? reviewedAnalysis.accountProfile?.accountType ?? null,
         lifecycleStage: PRE_LEAD_STAGES.includes(existing.lifecycleStage) ? "LEAD" : existing.lifecycleStage,
+        // Backfilling a domain or email changes the blocking keys; stale keys
+        // would hide this account from every future duplicate check.
+        ...accountKeyColumns({
+          name: existing.name,
+          domain: existing.domain ?? domain,
+          website: existing.website ?? website,
+          email: existing.email ?? email,
+          phone: existing.phone ?? phone,
+        }),
       },
     });
   } else {
@@ -647,10 +661,15 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
         name: companyName,
         domain: domain ?? null,
         website,
-        country: campaign.leadType === "EXPORT" ? geoGuess : "India",
-        state: campaign.leadType === "DOMESTIC" ? geoGuess : null,
+        // Resolve the geography rather than assuming the campaign's lead type
+        // settles it: an EXPORT campaign can surface an Indian trader and a
+        // DOMESTIC one an overseas buyer.
+        country: accountGeo.country ?? (campaign.leadType === "EXPORT" ? geoGuess : "India"),
+        state: accountGeo.state ?? (campaign.leadType === "DOMESTIC" ? geoGuess : null),
+        city: accountGeo.city,
         email,
         phone,
+        ...accountKeyColumns({ name: companyName, domain, website, email, phone }),
         lifecycleStage: "LEAD",
         originSource: "WEB_SEARCH",
         originCampaignId: campaign.id,
