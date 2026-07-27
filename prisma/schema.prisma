@@ -116,6 +116,12 @@ model RawSearchResult {
   relevanceReason   String?
   productMatch      String? // JSON list of matched categories
   duplicateRisk     String                @default("NONE") // NONE | LOW | MEDIUM | HIGH
+  /// Who is buying — PRIVATE | GOVERNMENT | PSU | AGGREGATOR | UNKNOWN. Kept
+  /// separate from relevance: public-sector is a customer segment, never a
+  /// rejection reason, and the review queue needs to be able to show them.
+  issuerType        String?
+  /// How Ori-Plast reaches the purchase, as first assessed at prequalification.
+  addressableRoute  String?
   sourcePages       SourcePage[]
   lead              DiscoveredLead?
 }

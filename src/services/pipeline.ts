@@ -254,6 +254,8 @@ export async function runCampaign(campaignId: string) {
       let sourceTier: number = sourceTierForUrl(r.url).tier;
       const prequalReasons = [...prequal.reasons];
       let relevanceReason: string | null = null;
+      let issuerType: string | null = null;
+      let addressableRoute: string | null = null;
       if (prequalified) {
         const llmPrequal = await prequalifyResultLLM({
           engineType: campaign.engineType,
@@ -266,14 +268,22 @@ export async function runCampaign(campaignId: string) {
         if (llmPrequal.verdict) {
           const v = llmPrequal.verdict;
           sourceTier = v.sourceTier;
-          const rejected = !v.relevant || v.role === "SELLER" || v.role === "DIRECTORY" || v.role === "GOVERNMENT" || !v.firecrawlRecommended;
+          issuerType = v.issuerType;
+          addressableRoute = v.addressableRoute;
+          // A public-sector buyer is not a rejection reason. This predicate used
+          // to include `v.role === "GOVERNMENT"`, which deleted live PHED, water
+          // board, JJM, AMRUT, railway and PSU tenders — the most valuable lead
+          // type there is — before tender qualification ever saw them. Who is
+          // buying and whether there is business are separate questions, and
+          // only the second one belongs here.
+          const rejected = !v.relevant || v.role === "SELLER" || v.role === "DIRECTORY" || !v.firecrawlRecommended;
           if (rejected) {
             prequalified = false;
             relevanceReason = v.rejectionReason ?? v.reason;
-            prequalReasons.push(`LLM prefilter rejected (${v.role}): ${v.rejectionReason ?? v.reason}`);
+            prequalReasons.push(`LLM prefilter rejected (${v.role}/${v.issuerType}): ${v.rejectionReason ?? v.reason}`);
           } else {
             relevanceReason = v.reason;
-            prequalReasons.push(`LLM prefilter kept (${v.role}/${v.entityType}): ${v.reason}`);
+            prequalReasons.push(`LLM prefilter kept (${v.role}/${v.entityType}, issuer ${v.issuerType}, route ${v.addressableRoute}): ${v.reason}`);
           }
         }
       }
@@ -336,6 +346,8 @@ export async function runCampaign(campaignId: string) {
           relevanceReason: relevanceReason ?? prequal.reasons[0] ?? preScoreBreakdown.rationale[0],
           productMatch: JSON.stringify(rulesAnalysis.productOpportunities.map((o) => o.productCategory)),
           duplicateRisk,
+          issuerType,
+          addressableRoute,
           processingStatus,
         },
       });
