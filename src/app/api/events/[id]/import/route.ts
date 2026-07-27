@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { importEventLeads, schedulePostEventFollowups } from "@/services/eventWorkflow";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { source, consentStatus, csv, owner? } → import event leads (consent-gated)
 //   or { action: "followups", owner?, followUpInDays? } → schedule follow-ups.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const body = await req.json();
@@ -24,3 +25,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: e instanceof Error ? e.message : "Import failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("events/[id]/import", "POST", postHandler);

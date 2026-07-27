@@ -34,17 +34,44 @@ export const PERMISSIONS = [
   "lead:review",
   "lead:approve",
   "outcome:record",
+  /** Add, correct or dismiss claim-level evidence. Separate from lead:review
+   *  because editing evidence changes what every future score is computed from. */
+  "evidence:write",
   "enrichment:approve",
+  /** Trigger any call that consumes a paid provider: Tavily, Firecrawl, Claude,
+   *  Nimble, Apollo or Clay. The permission is about money, not about the
+   *  feature — which is why extraction, analysis and message generation all
+   *  need it even though they look like ordinary review actions. */
+  "credit:spend",
   "campaign:manage",
+  /** Bulk ingestion — directories, collectors, events, lookalike uploads. One
+   *  request can create thousands of account rows. */
+  "import:manage",
+  /** Export contacts or leads beyond the caller's own records. */
+  "export:all",
+  /** Train or activate a scoring policy. Changes how every lead is ranked. */
+  "policy:activate",
   "settings:manage",
   "user:manage",
   "merge:undo",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
+/**
+ * The role matrix from the audit, with every "configurable" cell resolved to
+ * its restrictive side.
+ *
+ * The audit's table marks a Reviewer as "configurable" for running campaigns
+ * and exporting, and a Sales user as "assigned records only" for export. There
+ * is no per-lead assignment in the data model yet, so "assigned only" cannot be
+ * enforced — and an unenforceable rule must deny rather than allow. Reviewers
+ * and Sales users therefore have no export:all and no campaign:manage until
+ * lead ownership exists; SECURITY.md records this as a known gap rather than
+ * leaving it implied.
+ */
 const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ADMIN: [...PERMISSIONS],
-  REVIEWER: ["lead:read", "lead:review", "lead:approve", "outcome:record", "merge:undo"],
+  REVIEWER: ["lead:read", "lead:review", "lead:approve", "outcome:record", "evidence:write", "merge:undo"],
   SALES_USER: ["lead:read", "outcome:record"],
 };
 

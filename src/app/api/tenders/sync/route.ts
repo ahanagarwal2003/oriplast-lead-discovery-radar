@@ -8,16 +8,14 @@ import {
   tenderSource,
   effectiveAcquisition,
 } from "@/services/tenderPortal";
-import { requirePermission } from "@/lib/session";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { sourceKey, resourceId?, limit?, csv?, xml? }
 //
 // LIVE_API sources fetch; IMPORTED sources take a pasted CSV or XML export.
 // The two are deliberately different shapes so the UI cannot present an import
 // as a live sync.
-export async function POST(req: Request) {
-  const denied = await requirePermission("campaign:manage");
-  if (denied) return denied;
+async function postHandler(req: Request) {
 
   try {
     const body = await req.json();
@@ -69,3 +67,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Tender sync failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("tenders/sync", "POST", postHandler);

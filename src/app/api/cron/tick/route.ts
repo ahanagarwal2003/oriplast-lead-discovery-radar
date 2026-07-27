@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runDueCampaigns } from "@/services/scheduler";
+import { withPermission } from "@/lib/routeGuard";
 
 // External-cron entrypoint for autonomous discovery. Point a system cron,
 // Vercel Cron, or a Claude Code /loop at this route. Idempotent: isDue()
@@ -8,7 +9,7 @@ import { runDueCampaigns } from "@/services/scheduler";
 //
 // Guard: if CRON_SECRET is set, the request must send a matching
 // `x-cron-secret` header. If it is unset (local dev), the route is open.
-export async function POST(req: NextRequest) {
+async function postHandler(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (secret && req.headers.get("x-cron-secret") !== secret) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -20,3 +21,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Scheduler tick failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("cron/tick", "POST", postHandler);

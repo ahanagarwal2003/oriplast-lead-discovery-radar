@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { createDirectoryImport, normalizeRow, type NormalizedDirectoryRow } from "@/services/directoryImport";
 import { DIRECTORY_SOURCES } from "@/lib/constants";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { source, name, csv?, searchDefinition?, importedBy? } → creates a
 // directory import batch (records only — promotion to accounts is a separate step).
-export async function POST(req: Request) {
+async function postHandler(req: Request) {
   try {
     const body = await req.json();
     const source = String(body.source ?? "");
@@ -41,3 +42,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Import failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("directories/import", "POST", postHandler);

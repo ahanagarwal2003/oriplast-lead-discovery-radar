@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { withPermission } from "@/lib/routeGuard";
 
 // Removes a lead from the enrichment queue without rejecting it.
-export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const lead = await prisma.discoveredLead.update({
     where: { id },
@@ -13,3 +14,5 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   });
   return NextResponse.json(lead);
 }
+
+export const POST = withPermission("leads/[id]/skip-enrichment", "POST", postHandler);

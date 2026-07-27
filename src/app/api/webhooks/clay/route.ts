@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyWebhook, clayNonceStore, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "@/lib/webhookAuth";
+import { withPermission } from "@/lib/routeGuard";
 
 // Inbound callback for live Clay enrichment: a Clay table HTTP-API column
 // POSTs { leadId, company?, contacts: [...] } back here once enrichment
@@ -9,7 +10,7 @@ import { verifyWebhook, clayNonceStore, SIGNATURE_HEADER, TIMESTAMP_HEADER } fro
 // Requests must be HMAC-signed. This endpoint writes contacts and flips a lead
 // to ENRICHED, which gates downstream review and spend — unauthenticated, it let
 // anyone inject fabricated contacts into any lead in the queue.
-export async function POST(req: NextRequest) {
+async function postHandler(req: NextRequest) {
   // The raw body is required for signature verification: re-serialising parsed
   // JSON would change key order and whitespace, and the signature would never
   // match.
@@ -96,3 +97,5 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ ok: true, contactsSaved: contacts.length });
 }
+
+export const POST = withPermission("webhooks/clay", "POST", postHandler);

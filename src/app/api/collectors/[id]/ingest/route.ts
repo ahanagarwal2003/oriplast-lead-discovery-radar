@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ingestCollectorOutput } from "@/services/webCollectors";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { payload, schemaVersion? } → ingest a collector job output (JSONL/JSON/CSV).
 //   or { action: "toggle", active } → shut a collector on/off.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const body = await req.json();
@@ -20,3 +21,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: e instanceof Error ? e.message : "Ingest failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("collectors/[id]/ingest", "POST", postHandler);

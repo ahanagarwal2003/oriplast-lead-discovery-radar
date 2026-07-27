@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isLeadEngineType } from "@/lib/engines";
 import { generateVariantsForCampaign } from "@/services/queryVariants";
+import { withPermission } from "@/lib/routeGuard";
 
-export async function GET() {
+async function getHandler() {
   const campaigns = await prisma.discoveryCampaign.findMany({
     orderBy: [{ leadType: "asc" }, { name: "asc" }],
     include: { runs: { orderBy: { startedAt: "desc" }, take: 1 } },
@@ -11,7 +12,7 @@ export async function GET() {
   return NextResponse.json(campaigns);
 }
 
-export async function POST(req: NextRequest) {
+async function postHandler(req: NextRequest) {
   const body = await req.json();
   if (!body.geography?.trim?.() && !body.geographies?.trim?.()) {
     return NextResponse.json({ error: "Missing field: geographies" }, { status: 400 });
@@ -50,3 +51,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: msg }, { status: 400 });
   }
 }
+
+export const GET = withPermission("campaigns", "GET", getHandler);
+
+export const POST = withPermission("campaigns", "POST", postHandler);

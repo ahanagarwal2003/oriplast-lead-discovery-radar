@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { withPermission } from "@/lib/routeGuard";
 
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function patchHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json();
   if (!["KEPT", "REJECTED", "PENDING"].includes(body.status)) {
@@ -10,3 +11,5 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const contact = await prisma.contact.update({ where: { id }, data: { status: body.status } });
   return NextResponse.json(contact);
 }
+
+export const PATCH = withPermission("contacts/[id]", "PATCH", patchHandler);

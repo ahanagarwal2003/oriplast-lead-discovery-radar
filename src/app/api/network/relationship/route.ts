@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { addRelationship } from "@/services/referralNetwork";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { fromCompanyId, toCompanyId, relationType, strength?, sourceEvidence? }
-export async function POST(req: Request) {
+async function postHandler(req: Request) {
   try {
     const body = await req.json();
     const result = await addRelationship({
@@ -18,3 +19,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("network/relationship", "POST", postHandler);

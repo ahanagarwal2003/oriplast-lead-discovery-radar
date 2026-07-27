@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { SESSION_COOKIE, SESSION_TTL_SECONDS, createSessionToken, isRole } from "@/lib/auth";
 import { verifyPassword } from "@/lib/password";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { email, password } → sets a signed session cookie.
-export async function POST(req: Request) {
+async function postHandler(req: Request) {
   try {
     const body = await req.json();
     const email = String(body.email ?? "").trim().toLowerCase();
@@ -42,3 +43,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Login failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("auth/login", "POST", postHandler);

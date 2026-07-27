@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { generateFieldCampaign } from "@/services/fieldPlanning";
 import { FIELD_CLUSTER_TYPES, type FieldClusterType } from "@/lib/constants";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { geography, clusterType, product?, owner? } → build a ranked field
 // canvassing plan (cluster score + visit cards) for a geography.
-export async function POST(req: Request) {
+async function postHandler(req: Request) {
   try {
     const body = await req.json();
     const geography = String(body.geography ?? "").trim();
@@ -24,3 +25,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Plan generation failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("field/generate", "POST", postHandler);

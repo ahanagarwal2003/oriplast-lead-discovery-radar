@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { updateAccountCompetitorProfile } from "@/services/competitorMapping";
+import { withPermission } from "@/lib/routeGuard";
 
 // PATCH { competitorBrands?: string[], productsCarried?: string[] } → recompute
 // and persist an account's competitor/gap profile.
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function patchHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const body = await req.json().catch(() => ({}));
@@ -16,3 +17,5 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: e instanceof Error ? e.message : "Update failed" }, { status: 500 });
   }
 }
+
+export const PATCH = withPermission("competitors/[id]/profile", "PATCH", patchHandler);

@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { recordOutcome, isOutcomeStage } from "@/services/outcomes";
-import { requirePermission, actingUser } from "@/lib/session";
+import { actingUser } from "@/lib/session";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { stage, reason?, note?, orderValue?, grossMarginPct? }
 // Records one sales-outcome transition for a lead.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const denied = await requirePermission("outcome:record");
-  if (denied) return denied;
+async function postHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
 
   const { id } = await params;
   try {
@@ -32,3 +31,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: e instanceof Error ? e.message : "Failed to record outcome" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("leads/[id]/outcome", "POST", postHandler);

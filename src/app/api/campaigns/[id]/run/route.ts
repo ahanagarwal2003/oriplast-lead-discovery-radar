@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { runCampaign } from "@/services/pipeline";
+import { withPermission } from "@/lib/routeGuard";
 
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const result = await runCampaign(id);
@@ -13,3 +14,5 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: e instanceof Error ? e.message : "Campaign run failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("campaigns/[id]/run", "POST", postHandler);

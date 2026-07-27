@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { withPermission } from "@/lib/routeGuard";
 
 // Lookalike seed upload (stub per spec): accepts pasted CSV rows
 // (name,domain,geography,products,accountType,notes) and stores them for
 // future lookalike campaign generation. No matching logic in v1.
-export async function POST(req: Request) {
+async function postHandler(req: Request) {
   try {
     const body = await req.json();
     const csv = String(body.csv ?? "").trim();
@@ -36,3 +37,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
 }
+
+export const POST = withPermission("lookalike/upload", "POST", postHandler);

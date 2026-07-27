@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { generateAllMessages } from "@/services/pipeline";
+import { withPermission } from "@/lib/routeGuard";
 
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const drafts = await generateAllMessages(id);
@@ -10,3 +11,5 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: e instanceof Error ? e.message : "Message generation failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("leads/[id]/messages", "POST", postHandler);

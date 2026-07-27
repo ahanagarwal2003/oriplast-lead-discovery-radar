@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { generateAllMessages } from "@/services/pipeline";
+import { withPermission } from "@/lib/routeGuard";
 
 const DECISION_TO_STATUS: Record<string, string> = {
   APPROVE: "APPROVED_FOR_OUTREACH",
@@ -9,7 +10,7 @@ const DECISION_TO_STATUS: Record<string, string> = {
   QUALIFY: "QUALIFIED",
 };
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json();
   const decision = body.decision as string;
@@ -39,3 +40,5 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   return NextResponse.json(lead);
 }
+
+export const POST = withPermission("leads/[id]/decision", "POST", postHandler);
