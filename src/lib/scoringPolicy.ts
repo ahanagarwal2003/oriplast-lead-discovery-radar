@@ -21,10 +21,24 @@
 
 // ---------------------------------------------------------------- versioning
 
-/** Bump on ANY change to weights, thresholds, gates or caps. Stamped onto every
- *  persisted score so a number can always be traced to the rules that produced
- *  it, and so re-scoring under a new policy is visible rather than silent. */
-export const SCORING_POLICY_VERSION = "v3.0.0";
+/**
+ * Bump on ANY change to weights, thresholds, gates or caps. Stamped onto every
+ * persisted score so a number can always be traced to the rules that produced
+ * it, and so re-scoring under a new policy is visible rather than silent.
+ *
+ * v4.0.0 keeps v3's dimensions, weights and thresholds unchanged. What changed
+ * is the input: evidence now persists in full, official sources are matched
+ * before they count, government opportunities reach the scorer at all, and the
+ * concrete-action gate applies the entity-specificity test rather than passing
+ * on route type alone. Same rules, materially different — and more honest —
+ * evidence, so the same lead can legitimately score differently under v4 than
+ * it did under v3. The version records that.
+ *
+ * The audit's Phase-4 redesign (a six-dimension model with Commercial
+ * Attractiveness and Timing as first-class dimensions, and explicit anchor
+ * bands) is NOT in this release.
+ */
+export const SCORING_POLICY_VERSION = "v4.0.0";
 
 // -------------------------------------------------------------- lead classes
 

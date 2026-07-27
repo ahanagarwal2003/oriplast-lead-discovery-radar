@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyWebhook, clayNonceStore, SIGNATURE_HEADER, TIMESTAMP_HEADER } from "@/lib/webhookAuth";
+import { rescoreLead } from "@/services/pipeline";
 import { withPermission } from "@/lib/routeGuard";
 
 // Inbound callback for live Clay enrichment: a Clay table HTTP-API column
@@ -57,8 +58,24 @@ async function postHandler(req: NextRequest) {
     linkedinUrl?: string;
   }[] = Array.isArray(body.contacts) ? body.contacts : [];
 
+  // Contacts first, then the score. Ordering matters: re-scoring before the
+  // rows exist would compute actionability from contacts that are not there yet
+  // and store a number the very next re-score would contradict.
+  //
+  // Idempotent per contact. Clay retries deliveries, and a retry that duplicated
+  // every contact would inflate the route quality of a lead that gained nothing.
+  let saved = 0;
   for (const c of contacts) {
     if (!c.name) continue;
+    const existing = await prisma.contact.findFirst({
+      where: {
+        leadId: lead.id,
+        sourceTool: "CLAY",
+        name: c.name,
+        ...(c.email ? { email: c.email } : {}),
+      },
+    });
+    if (existing) continue;
     await prisma.contact.create({
       data: {
         leadId: lead.id,
@@ -72,6 +89,7 @@ async function postHandler(req: NextRequest) {
         sourceTool: "CLAY",
       },
     });
+    saved++;
   }
 
   await prisma.discoveredLead.update({
@@ -95,7 +113,24 @@ async function postHandler(req: NextRequest) {
     });
   }
 
-  return NextResponse.json({ ok: true, contactsSaved: contacts.length });
+  // A contact route is exactly what Actionability measures, so a callback that
+  // lands one changes the answer. Without this the lead kept the score it had
+  // when it was queued, and the enrichment credit bought a number nobody used.
+  //
+  // It cannot manufacture demand: contacts feed Actionability alone, and
+  // Opportunity Intent is computed from evidence signals that a contact record
+  // does not touch. roundTrip.test.ts pins that.
+  const rescored = await rescoreLead(lead.id, {
+    reason: `Clay callback: ${saved} contact(s) stored`,
+  });
+
+  return NextResponse.json({
+    ok: true,
+    contactsSaved: saved,
+    duplicatesIgnored: contacts.filter((c) => c.name).length - saved,
+    score: rescored.total,
+    leadClass: rescored.leadClass,
+  });
 }
 
 export const POST = withPermission("webhooks/clay", "POST", postHandler);

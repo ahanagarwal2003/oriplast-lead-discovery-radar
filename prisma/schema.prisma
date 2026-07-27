@@ -585,6 +585,11 @@ model LeadScore {
   subcomponents            String? // JSON: all 12 subcomponents + reasons
   confidence               Float          @default(0.5)
   rationale                String? // JSON string[]
+  /// What caused this score to be written — "Clay callback: 3 contacts",
+  /// "official source matched", "evidence corrected". A score that moved must
+  /// be traceable to the event that moved it, or a reviewer cannot tell a real
+  /// re-qualification from a bug.
+  changeReason             String?
   scoredAt                 DateTime       @default(now())
 
   // --- v3 dimensions. The four columns above are the v2 blend, kept so the

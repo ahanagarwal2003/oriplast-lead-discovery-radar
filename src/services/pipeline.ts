@@ -13,7 +13,7 @@ import { firecrawlScrape, extractContactsFromText } from "./firecrawl";
 import { clayEnrich } from "./clay";
 import { apolloFindPeople } from "./apollo";
 import { nimbleEnrich } from "./nimble";
-import { scoreLeadV2, bandForScore, enrichmentPriorityFor, countIndependentGroups, type EngineScoreInputs } from "./scoring";
+import { enrichmentPriorityFor, countIndependentGroups } from "./scoring";
 import { scoreLead, type LeadScoreResult } from "./leadScoring";
 import { inputsFromAnalysis, inputsFromPersisted, qualificationColumns, normaliseDate } from "./qualificationInputs";
 import { bandForClass } from "@/lib/scoringPolicy";
@@ -25,7 +25,6 @@ import {
   prequalifyResultLLM,
   reviewLeadAnalysis,
   compareEventIdentity,
-  type LeadAnalysis,
   type AnalysisInput,
 } from "./llmInference";
 import { verifyLead, prequalifyResult } from "./verification";
@@ -110,58 +109,6 @@ export function classifyPersona(title?: string | null): string {
   return "OTHER";
 }
 
-// Convert an in-memory LeadAnalysis into deterministic score inputs.
-function scoreInputsFromAnalysis(
-  analysis: LeadAnalysis,
-  extras: {
-    engineType: string;
-    leadType: string;
-    geography?: string | null;
-    url?: string | null;
-    hasEmail: boolean;
-    hasPhone: boolean;
-    duplicateConfidence?: string;
-  }
-): EngineScoreInputs {
-  const tier = sourceTierForUrl(extras.url).tier;
-  const domain = extras.url ? normalizeDomain(extras.url) : null;
-  return {
-    engineType: extras.engineType,
-    leadType: extras.leadType,
-    procurementWindow: analysis.procurementWindow.window,
-    projectStage: analysis.projectStage.stage,
-    opportunitySizeBand: analysis.opportunityEstimate.sizeBand,
-    geography: extras.geography,
-    signals: analysis.evidenceSignals.map((s) => ({
-      signalType: s.signalType,
-      sourceTier: tier,
-      confidence: s.confidence,
-      independentSignalGroup: s.independentGroupKey ?? domain,
-      status: "ACTIVE",
-      factOrInference: s.factOrInference,
-    })),
-    chain: analysis.decisionChain.map((m) => ({
-      role: m.role,
-      personName: m.personName,
-      orgName: m.orgName,
-      influence: m.influence,
-      identified: m.identified,
-    })),
-    opportunities: analysis.productOpportunities.map((o) => ({
-      productCategory: o.productCategory,
-      confidence: o.confidence,
-      estValueBand: o.estValueBand,
-      competitorBrand: o.competitorBrand,
-    })),
-    historical: analysis.historicalRequirements.map((h) => ({ isRecurring: h.isRecurring, productCategory: h.productCategory })),
-    accountProfile: analysis.accountProfile
-      ? { accountType: analysis.accountProfile.accountType, repeatPotential: analysis.accountProfile.repeatPotential, demandFrequency: analysis.accountProfile.demandFrequency }
-      : null,
-    contacts: { hasEmail: extras.hasEmail, hasPhone: extras.hasPhone },
-    engineData: { ...(analysis.engineData ?? {}), duplicateConfidence: extras.duplicateConfidence ?? "NONE" },
-  };
-}
-
 // ---------------------------------------------------------------- Stage 1+2
 // Run a campaign: iterate query variants → Tavily → prequalify → pre-score.
 export async function runCampaign(campaignId: string) {
@@ -201,6 +148,8 @@ export async function runCampaign(campaignId: string) {
   const perQueryBudget = Math.max(3, Math.floor(maxResults / queries.length));
 
   const run = await prisma.discoveryRun.create({ data: { campaignId, status: "RUNNING" } });
+  // One access date for every row this run writes.
+  const discoveredDate = new Date().toISOString().slice(0, 10);
 
   // URLs this campaign has already stored. Without this a re-run re-inserts
   // every result it finds again: one URL had accumulated NINE copies in a single
@@ -288,7 +237,12 @@ export async function runCampaign(campaignId: string) {
         }
       }
 
-      // Coarse pre-score from a rules analysis of the snippet — gates Firecrawl only.
+      // Coarse pre-score from a rules analysis of the snippet — gates Firecrawl
+      // only. It uses the SAME scorer as everything downstream, on its uncapped
+      // reading: at discovery time there is no route, no product-level evidence
+      // and usually no date, so the caps that will rightly hold the final score
+      // down have not been earned or refuted yet. Judging extraction on the
+      // capped score would refuse to look at almost every page.
       const rulesAnalysis = analyzeWithRules({
         engineType: campaign.engineType,
         leadType: campaign.leadType,
@@ -302,8 +256,8 @@ export async function runCampaign(campaignId: string) {
       });
       const dupMatches = await findDuplicates({ companyName: r.title, sourceUrl: r.url, domain: r.url });
       const duplicateRisk = highestRisk(dupMatches);
-      const preScoreBreakdown = scoreLeadV2(
-        scoreInputsFromAnalysis(rulesAnalysis, {
+      const preScoreBreakdown = scoreLead(
+        inputsFromAnalysis(rulesAnalysis, {
           engineType: campaign.engineType,
           leadType: campaign.leadType,
           geography: campaign.geography,
@@ -311,6 +265,8 @@ export async function runCampaign(campaignId: string) {
           hasEmail: false,
           hasPhone: false,
           duplicateConfidence: duplicateRisk,
+          accessedDate: discoveredDate,
+          extractedBy: "RULES",
         })
       );
 
@@ -323,7 +279,7 @@ export async function runCampaign(campaignId: string) {
               ? "RESEARCH_RESULT"
               : !prequalified
                 ? "REJECTED" // LLM prefilter demoted a keyword-prequalified result
-                : preScoreBreakdown.total >= minScore
+                : preScoreBreakdown.uncappedPriority >= minScore
                   ? "NEW"
                   : "SKIPPED_LOW_SCORE";
 
@@ -341,7 +297,7 @@ export async function runCampaign(campaignId: string) {
           prequalified,
           prequalReasons: JSON.stringify(prequalReasons),
           sourceTier,
-          preScore: preScoreBreakdown.total,
+          preScore: preScoreBreakdown.uncappedPriority,
           preScoreBreakdown: JSON.stringify(preScoreBreakdown.rationale),
           relevanceReason: relevanceReason ?? prequal.reasons[0] ?? preScoreBreakdown.rationale[0],
           productMatch: JSON.stringify(rulesAnalysis.productOpportunities.map((o) => o.productCategory)),
@@ -520,18 +476,6 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
   });
   const reviewedAnalysis = review.analysis;
 
-  const scoreInputs = scoreInputsFromAnalysis(reviewedAnalysis, {
-    engineType,
-    leadType: campaign.leadType,
-    geography: geoGuess,
-    url: raw.url,
-    hasEmail: Boolean(email),
-    hasPhone: Boolean(phone),
-    duplicateConfidence: duplicateRisk,
-  });
-  const score = scoreLeadV2(scoreInputs);
-  const banding = bandForScore(score.total, scoreInputs);
-
   // ---- Stage B: evidence verification.
   // Only for candidates that could plausibly reach Tier A/B — verification
   // spends Tavily credits, so a weak candidate is not worth confirming. The
@@ -648,15 +592,18 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
 
   // Apply the review verdicts on top: DEMOTE caps the band below Hot; REJECT
   // forces the lead to REJECTED (like a verification reject).
-  const reviewDemotions = [...banding.demotions, ...review.reasons];
+  const reviewDemotions = [...review.reasons];
   let band = bandForClass(v3.leadClass);
   if (review.demote && (band === "IMMEDIATE_HOT" || band === "HOT")) {
     band = "QUALIFIED_NURTURE";
   }
 
+  // Priced off the score that is actually persisted. This used to read the v2
+  // total while the v4 score was written to the row, so enrichment credit was
+  // being allocated by a number no other part of the system agreed with.
   const enrich = enrichmentPriorityFor({
-    score: score.total,
-    independentSignalGroups: countIndependentGroups(scoreInputs.signals),
+    score: v3.overallPriority,
+    independentSignalGroups: countIndependentGroups(qualificationInputs.signals),
     productFitConfirmed: productFitConfidence !== "LOW",
     windowKnown: reviewedAnalysis.procurementWindow.window !== "UNKNOWN",
     duplicateRisk,
@@ -788,11 +735,10 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
       rawData: JSON.stringify({
         rawResultId,
         verification,
-        hotGateDemotions: banding.demotions,
         reviewReasons: review.reasons,
         reviewReject: review.reject,
         reviewDemote: review.demote,
-        scoreRationale: score.rationale,
+        scoreRationale: v3.rationale,
         // Research trace: what Stage B searched, what it found, what it cost.
         stageB: {
           ran: verification2.ran,
@@ -849,16 +795,14 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
     data: {
       leadId: lead.id,
       scoreType: page ? "VERIFIED" : "PRE",
-      total: score.total,
-      needLikelihood: score.needLikelihood,
-      procurementTiming: score.procurementTiming,
-      commercialAttractiveness: score.commercialAttractiveness,
-      actionability: score.actionability,
-      engineModifier: score.engineModifier,
-      engineModifierRationale: score.engineModifierRationale.join("; ") || null,
-      subcomponents: JSON.stringify({ ...score.subcomponents, evidenceQuality: score.evidenceQuality }),
-      confidence: score.confidence,
-      rationale: JSON.stringify([...score.rationale, ...reviewDemotions.map((d) => `Review/Hot-gate demotion: ${d}`)]),
+      // `total` is the operational score. The v2 sub-columns beside it are
+      // legacy: they keep their historical values on old rows and are no longer
+      // written, because computing a second, differently-scaled number that
+      // nothing acts on is how the returned score and the stored score drifted
+      // apart in the first place.
+      total: v3.overallPriority,
+      confidence: v3.evidenceConfidence,
+      rationale: JSON.stringify([...v3.rationale, ...reviewDemotions.map((d) => `Review demotion: ${d}`)]),
       ...v3ScoreColumns(v3),
     },
   });
@@ -871,7 +815,20 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
   }
 
   await prisma.rawSearchResult.update({ where: { id: rawResultId }, data: { processingStatus: "CONVERTED" } });
-  return { ok: true as const, leadId: lead.id, score: score.total, band, status, verification, duplicateRisk, llmStatus, reviewReject: review.reject, reviewDemote: review.demote };
+  return {
+    ok: true as const,
+    leadId: lead.id,
+    // The score returned is the score persisted, by construction.
+    score: v3.overallPriority,
+    leadClass: v3.leadClass,
+    band,
+    status,
+    verification,
+    duplicateRisk,
+    llmStatus,
+    reviewReject: review.reject,
+    reviewDemote: review.demote,
+  };
 }
 
 // ------------------------------------------------------------- Re-analysis
@@ -914,7 +871,7 @@ export async function reanalyzeLead(leadId: string) {
 
   await applyAnalysis(leadId, review.analysis, llmStatus === "ANALYZED" ? "LLM" : "RULES");
   await prisma.discoveredLead.update({ where: { id: leadId }, data: { llmStatus } });
-  const rescored = await rescoreLead(leadId);
+  const rescored = await rescoreLead(leadId, { reason: `Re-analysis (${llmStatus})` });
 
   let band = rescored.band;
   if (review.reject || review.demote) {
@@ -929,9 +886,17 @@ export async function reanalyzeLead(leadId: string) {
   return { ok: true as const, llmStatus, llmError, score: rescored.total, band, reviewReject: review.reject, reviewDemote: review.demote };
 }
 
-// Deterministic rescore from persisted rows (used after evidence dismiss,
-// manual chain edits, contact changes).
-export async function rescoreLead(leadId: string) {
+/**
+ * Deterministic rescore from persisted rows.
+ *
+ * Called after anything that changes what the lead knows: an evidence dismiss or
+ * correction, a manual chain edit, a Clay or Apollo callback landing contacts.
+ * `reason` is recorded on the score-history row, so a number that moved can
+ * always be traced to the event that moved it — "contacts arrived" and "an
+ * official source was matched" produce very different, and legitimately
+ * different, movements.
+ */
+export async function rescoreLead(leadId: string, opts?: { asOfDate?: string; reason?: string }) {
   const lead = await prisma.discoveredLead.findUniqueOrThrow({
     where: { id: leadId },
     include: {
@@ -945,52 +910,21 @@ export async function rescoreLead(leadId: string) {
     },
   });
 
-  const inputs: EngineScoreInputs = {
-    engineType: lead.engineType,
-    leadType: lead.leadType,
-    procurementWindow: lead.procurementWindow,
-    projectStage: lead.projectStage,
-    opportunitySizeBand: lead.opportunitySizeBand,
-    geography: lead.leadType === "EXPORT" ? lead.country : lead.state,
-    signals: lead.evidenceSignals.map((s) => ({
-      signalType: s.signalType,
-      sourceTier: s.sourceTier,
-      confidence: s.confidence,
-      independentSignalGroup: s.independentSignalGroup,
-      status: s.status,
-      factOrInference: s.factOrInference,
-    })),
-    chain: lead.decisionChain.map((m) => ({ role: m.role, personName: m.personName, orgName: m.orgName, influence: m.influence, identified: m.identified })),
-    opportunities: lead.productOpportunities.map((o) => ({ productCategory: o.productCategory, confidence: o.confidence, estValueBand: o.estValueBand, competitorBrand: o.competitorBrand })),
-    historical: lead.historicalRequirements.map((h) => ({ isRecurring: h.isRecurring, productCategory: h.productCategory })),
-    accountProfile: lead.accountProfile
-      ? { accountType: lead.accountProfile.accountType, repeatPotential: lead.accountProfile.repeatPotential, demandFrequency: lead.accountProfile.demandFrequency }
-      : null,
-    contacts: {
-      hasEmail: Boolean(lead.email || lead.contacts.some((c) => c.email)),
-      hasPhone: Boolean(lead.phone || lead.contacts.some((c) => c.phone)),
-    },
-    engineData: { ...(lead.engineData ? JSON.parse(lead.engineData) : {}), duplicateConfidence: lead.duplicateConfidence },
-  };
-
-  const score = scoreLeadV2(inputs);
-  const banding = bandForScore(score.total, inputs);
-
   // Same model as first conversion, fed from the persisted rows. Both paths
   // share the inputsFrom* derivations so a re-score cannot move a lead without
   // new evidence.
-  const persistedInputs = inputsFromPersisted(lead);
+  const persistedInputs = inputsFromPersisted(lead, { asOfDate: opts?.asOfDate });
   const v3 = scoreLead(persistedInputs);
   const v3Band = bandForClass(v3.leadClass);
 
   const enrich = enrichmentPriorityFor({
     score: v3.overallPriority,
-    independentSignalGroups: countIndependentGroups(inputs.signals),
+    independentSignalGroups: countIndependentGroups(persistedInputs.signals),
     productFitConfirmed: lead.productOpportunities.some((o) => o.confidence !== "LOW"),
     windowKnown: lead.procurementWindow !== "UNKNOWN",
     duplicateRisk: lead.duplicateConfidence,
     hasWebsiteOrDomain: true,
-    hasDecisionMakerContact: lead.decisionChain.some((m) => m.personName) || inputs.contacts.hasEmail || inputs.contacts.hasPhone,
+    hasDecisionMakerContact: lead.decisionChain.some((m) => m.personName) || persistedInputs.contacts.hasEmail || persistedInputs.contacts.hasPhone,
   });
 
   await prisma.$transaction([
@@ -1016,22 +950,16 @@ export async function rescoreLead(leadId: string) {
       data: {
         leadId,
         scoreType: "VERIFIED",
-        total: score.total,
-        needLikelihood: score.needLikelihood,
-        procurementTiming: score.procurementTiming,
-        commercialAttractiveness: score.commercialAttractiveness,
-        actionability: score.actionability,
-        engineModifier: score.engineModifier,
-        engineModifierRationale: score.engineModifierRationale.join("; ") || null,
-        subcomponents: JSON.stringify({ ...score.subcomponents, evidenceQuality: score.evidenceQuality }),
-        confidence: score.confidence,
-        rationale: JSON.stringify([...score.rationale, ...banding.demotions.map((d) => `Hot-gate demotion: ${d}`)]),
+        total: v3.overallPriority,
+        confidence: v3.evidenceConfidence,
+        changeReason: opts?.reason ?? "Deterministic re-score",
+        rationale: JSON.stringify(v3.rationale),
         ...v3ScoreColumns(v3),
       },
     }),
   ]);
 
-  return { total: v3.overallPriority, band: v3Band, leadClass: v3.leadClass, demotions: banding.demotions };
+  return { total: v3.overallPriority, band: v3Band, leadClass: v3.leadClass, demotions: [] as string[] };
 }
 
 // ---------------------------------------------------------------- Stage 5/6/7
@@ -1134,7 +1062,7 @@ export async function enrichWithClay(leadId: string) {
       nextAction: "Review contacts, then approve for outreach",
     },
   });
-  await rescoreLead(leadId);
+  await rescoreLead(leadId, { reason: "Clay enrichment: contacts stored" });
   return { ok: true as const, pending: false, contactsFound: result.data.contacts.length, runId: run.id, mock: result.mock };
 }
 
@@ -1212,7 +1140,7 @@ export async function enrichWithApollo(leadId: string) {
     where: { id: leadId },
     data: { apolloStatus: "ENRICHED", enrichmentStatus: "ENRICHED", status: "ENRICHED" },
   });
-  await rescoreLead(leadId);
+  await rescoreLead(leadId, { reason: "Apollo enrichment: contacts stored" });
   return { ok: true as const, contactsFound: result.data.length, runId: run.id, mock: result.mock };
 }
 
@@ -1241,7 +1169,10 @@ export async function enrichWithNimble(leadId: string) {
   }
   await saveEnrichedContacts(leadId, lead.companyId, "NIMBLE", result.data.contacts);
   await prisma.discoveredLead.update({ where: { id: leadId }, data: { nimbleStatus: "ENRICHED" } });
-  return { ok: true as const, contactsFound: result.data.contacts.length };
+  // Same reason as Clay and Apollo: new contacts are a better route, and a
+  // better route is a different actionability score.
+  const rescored = await rescoreLead(leadId, { reason: `Nimble enrichment: ${result.data.contacts.length} contact(s)` });
+  return { ok: true as const, contactsFound: result.data.contacts.length, score: rescored.total, leadClass: rescored.leadClass };
 }
 
 // ---------------------------------------------------------------- Messages
