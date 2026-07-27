@@ -9,6 +9,11 @@
 //
 // The fix in both cases is to make the decision itself a write, guarded by a
 // unique constraint, so the database serialises concurrent attempts.
+//
+// Reservations are SCOPED. A daily provider cap and a per-campaign budget are
+// different ceilings that a single spend can be subject to at once, so they
+// count separately: scope DAILY keys on the usage date, scope CAMPAIGN on the
+// campaign id.
 
 import { prisma } from "@/lib/prisma";
 import type { ConnectorTool } from "@/lib/constants";
@@ -21,8 +26,10 @@ export function usageDateFor(now = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+export type ReservationScope = "DAILY" | "CAMPAIGN";
+
 export type ReservationResult =
-  | { ok: true; reservationId: string; slot: number; remaining: number }
+  | { ok: true; reservationId: string; slot: number; remaining: number; reused: boolean }
   | { ok: false; error: string; used: number; limit: number };
 
 /** Prisma's unique-constraint violation. */
@@ -30,8 +37,29 @@ function isUniqueViolation(e: unknown): boolean {
   return typeof e === "object" && e !== null && "code" in e && (e as { code: string }).code === "P2002";
 }
 
+export interface ReserveParams {
+  tool: ConnectorTool;
+  action?: string;
+  limit: number;
+  subjectId?: string | null;
+  scope?: ReservationScope;
+  /** Defaults to the usage date for DAILY. Required for CAMPAIGN. */
+  scopeKey?: string;
+  /** Units this call expects to consume. Settled against the real figure. */
+  estimatedUnits?: number;
+  campaignId?: string | null;
+  runId?: string | null;
+  /**
+   * Makes the reservation repeatable. A retry presenting the same key gets the
+   * ORIGINAL reservation back rather than a second slot — which is what stops a
+   * re-run of a failed scheduler tick from spending the budget twice.
+   */
+  idempotencyKey?: string | null;
+  now?: Date;
+}
+
 /**
- * Reserve one unit of a daily credit budget BEFORE the external call runs.
+ * Reserve capacity BEFORE the external call runs.
  *
  * Concurrency is handled by racing for a slot number under a unique constraint:
  * two requests that both compute slot N will both try to insert it, and exactly
@@ -39,55 +67,82 @@ function isUniqueViolation(e: unknown): boolean {
  * hits the cap. This needs no transaction isolation guarantees beyond the unique
  * index, so it behaves the same on SQLite and PostgreSQL.
  */
-export async function reserveCredit(params: {
-  tool: ConnectorTool;
-  action?: string;
-  limit: number;
-  subjectId?: string | null;
-  now?: Date;
-}): Promise<ReservationResult> {
+export async function reserveCredit(params: ReserveParams): Promise<ReservationResult> {
   const action = params.action ?? "default";
   const usageDate = usageDateFor(params.now);
+  const scope: ReservationScope = params.scope ?? "DAILY";
+  const scopeKey = params.scopeKey ?? (scope === "DAILY" ? usageDate : "");
+  const estimatedUnits = Math.max(1, params.estimatedUnits ?? 1);
+
+  if (scope === "CAMPAIGN" && !scopeKey) {
+    return { ok: false, error: "A campaign-scoped reservation needs a campaign id.", used: 0, limit: params.limit };
+  }
+
+  // An idempotent retry must not consume a second slot. Checked before the cap:
+  // a retry of an already-reserved call is not new spend, so a full budget must
+  // not refuse work that was already paid for.
+  if (params.idempotencyKey) {
+    const existing = await prisma.creditReservation.findUnique({ where: { idempotencyKey: params.idempotencyKey } });
+    if (existing) {
+      return { ok: true, reservationId: existing.id, slot: existing.slot, remaining: Math.max(0, params.limit - existing.slot - 1), reused: true };
+    }
+  }
 
   if (params.limit <= 0) {
-    return { ok: false, error: `${params.tool} daily limit is 0.`, used: 0, limit: params.limit };
+    return { ok: false, error: `${params.tool} ${scope.toLowerCase()} limit is 0.`, used: 0, limit: params.limit };
   }
+
+  const where = { tool: params.tool, action, scope, scopeKey, status: { in: ["RESERVED", "CONSUMED"] } };
 
   // Bounded retries: at most one attempt per slot up to the cap, plus a little
   // headroom for contention. Without a bound, heavy contention could spin.
   const maxAttempts = params.limit + 5;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const used = await prisma.creditReservation.count({
-      where: { tool: params.tool, action, usageDate, status: { in: ["RESERVED", "CONSUMED"] } },
-    });
+    const used = await prisma.creditReservation.count({ where });
     if (used >= params.limit) {
-      return { ok: false, error: `${params.tool} daily limit reached (${used}/${params.limit}).`, used, limit: params.limit };
+      return { ok: false, error: `${params.tool} ${scope.toLowerCase()} limit reached (${used}/${params.limit}).`, used, limit: params.limit };
     }
 
     const slot = used;
     try {
       const reservation = await prisma.creditReservation.create({
-        data: { tool: params.tool, action, usageDate, slot, subjectId: params.subjectId ?? null },
+        data: {
+          tool: params.tool,
+          action,
+          usageDate,
+          scope,
+          scopeKey,
+          slot,
+          subjectId: params.subjectId ?? null,
+          estimatedUnits,
+          campaignId: params.campaignId ?? null,
+          runId: params.runId ?? null,
+          idempotencyKey: params.idempotencyKey ?? null,
+        },
       });
-      return { ok: true, reservationId: reservation.id, slot, remaining: params.limit - used - 1 };
+      return { ok: true, reservationId: reservation.id, slot, remaining: params.limit - used - 1, reused: false };
     } catch (e) {
-      // Someone else took this slot. Recount and try the next one.
-      if (isUniqueViolation(e)) continue;
-      throw e;
+      // Someone else took this slot, or won the race on the idempotency key.
+      if (!isUniqueViolation(e)) throw e;
+      if (params.idempotencyKey) {
+        const winner = await prisma.creditReservation.findUnique({ where: { idempotencyKey: params.idempotencyKey } });
+        if (winner) {
+          return { ok: true, reservationId: winner.id, slot: winner.slot, remaining: Math.max(0, params.limit - winner.slot - 1), reused: true };
+        }
+      }
+      continue;
     }
   }
 
-  const used = await prisma.creditReservation.count({
-    where: { tool: params.tool, action, usageDate, status: { in: ["RESERVED", "CONSUMED"] } },
-  });
+  const used = await prisma.creditReservation.count({ where });
   return { ok: false, error: `Could not reserve a ${params.tool} credit under contention.`, used, limit: params.limit };
 }
 
-/** Mark a reservation as actually spent. */
-export async function consumeReservation(reservationId: string): Promise<void> {
+/** Mark a reservation as actually spent, recording what it really cost. */
+export async function consumeReservation(reservationId: string, actualUnits?: number): Promise<void> {
   await prisma.creditReservation.update({
     where: { id: reservationId },
-    data: { status: "CONSUMED", settledAt: new Date() },
+    data: { status: "CONSUMED", settledAt: new Date(), actualUnits: actualUnits ?? undefined },
   });
 }
 
@@ -100,13 +155,13 @@ export async function consumeReservation(reservationId: string): Promise<void> {
 export async function releaseReservation(reservationId: string): Promise<void> {
   await prisma.creditReservation.update({
     where: { id: reservationId },
-    data: { status: "RELEASED", settledAt: new Date() },
+    data: { status: "RELEASED", settledAt: new Date(), actualUnits: 0 },
   });
 }
 
 /** Run `fn` holding a reservation, releasing it if the call fails. */
 export async function withCredit<T>(
-  params: { tool: ConnectorTool; action?: string; limit: number; subjectId?: string | null },
+  params: ReserveParams,
   fn: () => Promise<{ ok: boolean } & T>
 ): Promise<({ ok: false; error: string } & Partial<T>) | ({ ok: boolean } & T)> {
   const reservation = await reserveCredit(params);
@@ -123,9 +178,16 @@ export async function withCredit<T>(
   }
 }
 
-export async function reservationUsage(tool: ConnectorTool, action = "default", now = new Date()): Promise<number> {
+/** Units currently committed against a cap — reserved plus already consumed. */
+export async function reservationUsage(tool: ConnectorTool, opts?: { scope?: ReservationScope; scopeKey?: string; now?: Date }): Promise<number> {
+  const scope = opts?.scope ?? "DAILY";
   return prisma.creditReservation.count({
-    where: { tool, action, usageDate: usageDateFor(now), status: { in: ["RESERVED", "CONSUMED"] } },
+    where: {
+      tool,
+      scope,
+      scopeKey: opts?.scopeKey ?? (scope === "DAILY" ? usageDateFor(opts?.now) : undefined),
+      status: { in: ["RESERVED", "CONSUMED"] },
+    },
   });
 }
 

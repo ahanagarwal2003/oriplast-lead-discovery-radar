@@ -34,6 +34,8 @@ import { accountKeyColumns } from "./entityResolution";
 import { resolveGeography } from "@/lib/geography";
 import { generateMessage } from "./messageGeneration";
 import { pickVariantsForRun, substituteRunTimePlaceholders } from "./queryVariants";
+import { validateQueries, queryFingerprint } from "./queryValidator";
+import { reserveCampaignCredit, settleCredit } from "./creditControl";
 import { verifyCandidate, constructSalesRoute } from "./verificationFunnel";
 
 /** Stage-C route type → the existing RouteToMarket vocabulary the UI renders. */
@@ -129,23 +131,49 @@ export async function runCampaign(campaignId: string) {
   // Variant classes describing time-bound events get Tavily's news mode.
   const NEWS_CLASSES = ["ANNOUNCEMENT", "APPROVAL", "CONSULTANT_APPOINTMENT", "CONTRACTOR_AWARD", "CONSTRUCTION_PROGRESS", "ROOFING_MEP", "HIRING", "EXPANSION"];
   const variants = await pickVariantsForRun(campaignId, maxVariants);
-  const queries: { query: string; variantId: string | null; recentNews: boolean }[] = variants.length
+  const rawQueries: { query: string; variantId: string | null; recentNews: boolean; variantClass: string | null }[] = variants.length
     ? variants.map((v) => ({
         query: substituteRunTimePlaceholders(v.query),
         variantId: v.id,
         recentNews: NEWS_CLASSES.includes(v.variantClass),
+        variantClass: v.variantClass,
       }))
     : [
         {
+          // The manual fallback used to go straight to Tavily unvalidated: no
+          // geography requirement, no product vocabulary, no negatives. It is
+          // the query a user typed by hand, which is precisely the one most
+          // likely to be "PVC companies".
           query: campaign.queryTemplate
             .replace(/\{geography\}/g, campaign.geography)
             .replace(/\{productCategory\}/g, campaign.productCategory)
             .replace(/\{customerType\}/g, campaign.customerType),
           variantId: null,
           recentNews: false,
+          variantClass: null,
         },
       ];
-  const perQueryBudget = Math.max(3, Math.floor(maxResults / queries.length));
+
+  const validation = validateQueries(rawQueries, {
+    engineType: campaign.engineType,
+    leadType: campaign.leadType,
+    geography: campaign.geography,
+    productCategory: campaign.productCategory,
+    source: variants.length ? "TEMPLATE" : "CAMPAIGN_TEMPLATE",
+  });
+  const queries = validation.accepted;
+  const queryNotes = [
+    ...validation.rejected.map((r) => `Query rejected: ${r.rejectedReason}`),
+    ...validation.duplicates.map((d) => `Duplicate query dropped: ${d.query.slice(0, 80)}`),
+  ];
+
+  if (queries.length === 0) {
+    return {
+      runId: "",
+      ok: false as const,
+      error: `No valid queries for this campaign. ${queryNotes.join(" | ") || "Generate query variants first."}`,
+    };
+  }
 
   const run = await prisma.discoveryRun.create({ data: { campaignId, status: "RUNNING" } });
   // One access date for every row this run writes.
@@ -170,9 +198,42 @@ export async function runCampaign(campaignId: string) {
   const errors: string[] = [];
   let notConfigured = false;
 
-  for (const { query, variantId, recentNews } of queries) {
+  for (const [index, { query, variantId, recentNews }] of queries.entries()) {
+    // Allocate from what is LEFT, not from a fixed per-query share. The old
+    // `Math.max(3, floor(maxResults / queries.length))` had a floor above the
+    // ceiling: a campaign capped at 5 results running 4 queries asked for 3
+    // each and could store 12. Requesting the remainder, spread over the
+    // queries still to run, keeps the global cap true whatever the arithmetic.
+    const remaining = maxResults - stored;
+    if (remaining <= 0) {
+      queryNotes.push(`Global result cap of ${maxResults} reached; ${queries.length - index} query/queries not run.`);
+      break;
+    }
+    const queriesLeft = queries.length - index;
+    const perQueryBudget = Math.max(1, Math.min(remaining, Math.ceil(remaining / queriesLeft)));
+
+    // Reserve before the call, not after. The campaign budget used to be a
+    // read-only check, so two runs of one campaign both saw budget remaining
+    // and both spent it. The idempotency key is the (run, query) pair: a retry
+    // of this exact query in this exact run reuses the reservation rather than
+    // taking a second slot.
+    const reservation = await reserveCampaignCredit(campaignId, "TAVILY", {
+      action: "search",
+      runId: run.id,
+      subjectId: variantId,
+      estimatedUnits: perQueryBudget,
+      idempotencyKey: `tavily:${run.id}:${queryFingerprint(query)}`,
+    });
+    if (!reservation.allowed) {
+      errors.push(reservation.reason);
+      queryNotes.push(`Tavily budget exhausted before "${query.slice(0, 60)}": ${reservation.reason}`);
+      break;
+    }
+
     const search = await tavilySearch({ query, maxResults: perQueryBudget, leadType: campaign.leadType, recentNews });
     if (!search.ok) {
+      // A failed call must not burn the budget.
+      await settleCredit(reservation.reservationId, false);
       errors.push(search.error);
       if (search.notConfigured) {
         notConfigured = true;
@@ -180,15 +241,20 @@ export async function runCampaign(campaignId: string) {
       }
       continue;
     }
+    await settleCredit(reservation.reservationId, true, search.data.length);
 
     let variantStored = 0;
     for (const r of search.data) {
-      // Already stored for this campaign — skip before spending any LLM prequal
-      // budget on it. Tavily returns overlapping results across query variants,
-      // so this fires often within a single run too.
+      // Deduplicate BEFORE the result consumes any of the remaining allowance:
+      // a page this campaign already holds must not cost a slot a new page
+      // could have used.
       if (seenUrls.has(r.url)) {
         skippedDuplicates++;
         continue;
+      }
+      if (stored >= maxResults) {
+        queryNotes.push(`Global result cap of ${maxResults} reached mid-query; remaining results discarded.`);
+        break;
       }
       seenUrls.add(r.url);
 
@@ -338,7 +404,16 @@ export async function runCampaign(campaignId: string) {
   const { recomputeCampaignMetrics } = await import("./campaignMetrics");
   await recomputeCampaignMetrics(campaignId).catch(() => {});
 
-  return { runId: run.id, ok: true as const, resultCount: stored, queriesRun: queries.length, skippedDuplicates };
+  return {
+    runId: run.id,
+    ok: true as const,
+    resultCount: stored,
+    queriesRun: queries.length,
+    skippedDuplicates,
+    // What the validator refused, what it de-duplicated, and where the global
+    // cap bit. Silent truncation reads as "we covered everything".
+    queryNotes,
+  };
 }
 
 // ---------------------------------------------------------------- Stage 3
@@ -369,13 +444,29 @@ export async function extractSource(rawResultId: string) {
     return { ok: false as const, error: `Firecrawl page cap reached for this run (${pagesThisRun}/${pageCap}).` };
   }
 
+  // Reserve the campaign's Firecrawl budget before scraping. Two reviewers
+  // clicking Extract on different results at the same moment both used to pass
+  // the read-only check and both spend. Keyed on the raw result, so re-clicking
+  // Extract for the same page reuses the reservation instead of taking a second.
+  const firecrawlReservation = await reserveCampaignCredit(raw.run.campaignId, "FIRECRAWL", {
+    action: "scrape",
+    subjectId: rawResultId,
+    runId: raw.runId,
+    idempotencyKey: `firecrawl:${rawResultId}`,
+  });
+  if (!firecrawlReservation.allowed) {
+    return { ok: false as const, error: firecrawlReservation.reason };
+  }
+
   const scrape = await firecrawlScrape(raw.url);
   if (!scrape.ok) {
+    await settleCredit(firecrawlReservation.reservationId, false);
     await prisma.sourcePage.create({
       data: { rawResultId, url: raw.url, status: "FAILED", error: scrape.error },
     });
     return { ok: false as const, error: scrape.error, notConfigured: scrape.notConfigured };
   }
+  await settleCredit(firecrawlReservation.reservationId, true, 1);
 
   const contacts = extractContactsFromText(scrape.data.markdown);
   const page = await prisma.sourcePage.create({
@@ -645,9 +736,20 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
     country: campaign.leadType === "EXPORT" ? geoGuess : undefined,
   });
   const website = domain ? `https://${normalizeDomain(domain)}` : null;
+
+  // One resolution, used for both the account and the lead. They previously
+  // disagreed: the account went through resolveGeography while the lead took a
+  // hardcoded branch, so the same record could be Kenyan as an account and
+  // Indian as a lead.
+  //
+  // The lead's geography is the OPPORTUNITY's location; the account's is the
+  // organisation's. They are the same here only because a web-discovered lead
+  // has one place to go on — a tender's authority location and a company's
+  // headquarters are separate fields on the models and must stay separate.
   const accountGeo = resolveGeography(
-    campaign.leadType === "EXPORT" ? { country: geoGuess } : { state: geoGuess, geography: geoGuess }
+    campaign.leadType === "EXPORT" ? { country: geoGuess, geography: geoGuess } : { state: geoGuess, geography: geoGuess }
   );
+  const leadGeo = accountGeo;
   let company;
   if (accountDup.confidence === "HIGH" && accountDup.companyId) {
     // Attach to the canonical account: backfill missing contact fields (never
@@ -684,7 +786,11 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
         // Resolve the geography rather than assuming the campaign's lead type
         // settles it: an EXPORT campaign can surface an Indian trader and a
         // DOMESTIC one an overseas buyer.
-        country: accountGeo.country ?? (campaign.leadType === "EXPORT" ? geoGuess : "India"),
+        // Never fall back to "India". An unrecognised place is unknown, and
+        // unknown scores differently from India — stamping the default on it
+        // was how a Nairobi distributor became an Indian account and then
+        // failed every export filter silently.
+        country: accountGeo.country,
         state: accountGeo.state ?? (campaign.leadType === "DOMESTIC" ? geoGuess : null),
         city: accountGeo.city,
         email,
@@ -708,8 +814,13 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
       engineType,
       projectName: campaign.leadType === "DOMESTIC" ? raw.title.slice(0, 150) : null,
       buyerType: reviewedAnalysis.companyProfile.buyerType ?? campaign.customerType,
-      country: campaign.leadType === "EXPORT" ? geoGuess : "India",
-      state: campaign.leadType === "DOMESTIC" ? geoGuess : null,
+      // Resolved, not assumed. `country: "India"` was hardcoded for every
+      // domestic campaign, so a domestic campaign that surfaced an overseas
+      // buyer recorded it as Indian — and an export campaign whose geography
+      // did not resolve recorded a country nobody had established.
+      country: leadGeo.country,
+      state: leadGeo.state,
+      city: leadGeo.city,
       sourceUrls: JSON.stringify([raw.url]),
       email,
       phone,
@@ -1146,12 +1257,16 @@ export async function enrichWithApollo(leadId: string) {
 
 export async function enrichWithNimble(leadId: string) {
   const lead = await prisma.discoveredLead.findUniqueOrThrow({ where: { id: leadId }, include: { company: true } });
-  const { checkDailyLimit } = await import("./creditControl");
-  const limitGate = await checkDailyLimit("NIMBLE");
-  if (!limitGate.allowed) return { ok: false as const, error: limitGate.reason };
   if (!lead.company?.name) return { ok: false as const, error: "Lead has no company." };
 
+  // Reserved, not merely checked — the last provider still using the read-only
+  // gate that two concurrent callers can both pass.
+  const { reserveDailyCredit } = await import("./creditControl");
+  const reservation = await reserveDailyCredit("NIMBLE", { subjectId: leadId });
+  if (!reservation.allowed) return { ok: false as const, error: reservation.reason };
+
   const result = await nimbleEnrich({ companyName: lead.company.name, domain: lead.company.domain ?? undefined });
+  await settleCredit(reservation.reservationId, result.ok);
   await prisma.enrichmentRun.create({
     data: {
       leadId,

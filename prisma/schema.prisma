@@ -75,6 +75,11 @@ model CampaignQueryVariant {
   slot            Int               @default(0)
   /// Which pack fields composed this query, for the research trace.
   basis           String?
+  /// TEMPLATE | LLM | CAMPAIGN_TEMPLATE — who authored it. Retrieval yield can
+  /// then be attributed to query provenance rather than guessed at.
+  querySource     String?
+  /// JSON string[] of normalisations the validator applied.
+  validationChanges String?
 
   @@unique([campaignId, variantClass, geography, slot])
 }
@@ -1270,16 +1275,36 @@ model CreditReservation {
   subjectId String?
   /// YYYY-MM-DD, so the daily cap is a cheap indexed count.
   usageDate String
-  /// Monotonic slot number within (tool, action, usageDate). The unique
+  /// Which cap this reservation draws down: DAILY | CAMPAIGN. A campaign budget
+  /// and a daily budget are separate ceilings and a spend can be subject to
+  /// both, so they cannot share a counter.
+  scope     String    @default("DAILY")
+  /// The cap's identity within its scope — the usage date for DAILY, the
+  /// campaign id for CAMPAIGN.
+  scopeKey  String    @default("")
+  /// Monotonic slot number within (tool, action, scope, scopeKey). The unique
   /// constraint on it is what actually serialises concurrent reservations.
   slot      Int
   status    String    @default("RESERVED") // RESERVED | CONSUMED | RELEASED
+  /// What the caller expected to spend, and what it actually spent. A search
+  /// asking for 10 results and returning 3 must give 7 back.
+  estimatedUnits Int  @default(1)
+  actualUnits    Int?
+  /// Which campaign and run this spend belongs to, for cost-per-lead reporting.
+  campaignId String?
+  runId      String?
+  /// Set by a caller that may be retried. A repeat with the same key returns the
+  /// ORIGINAL reservation instead of taking a second slot, so a retried
+  /// scheduler run cannot double-spend.
+  idempotencyKey String? @unique
   createdAt DateTime  @default(now())
   settledAt DateTime?
 
-  @@unique([tool, action, usageDate, slot])
+  @@unique([tool, action, scope, scopeKey, slot])
   @@index([tool, usageDate, status])
+  @@index([scope, scopeKey, status])
   @@index([subjectId])
+  @@index([campaignId])
 }
 
 /// Advisory lock for scheduled runs.

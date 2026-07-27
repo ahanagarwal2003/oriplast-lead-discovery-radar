@@ -75,9 +75,10 @@ export async function reserveDailyCredit(
   return { allowed: true, reservationId: result.reservationId };
 }
 
-export async function settleCredit(reservationId: string, spent: boolean): Promise<void> {
+/** Commit a reservation at its real cost, or return it to the pool. */
+export async function settleCredit(reservationId: string, spent: boolean, actualUnits?: number): Promise<void> {
   if (!reservationId) return;
-  if (spent) await consumeReservation(reservationId);
+  if (spent) await consumeReservation(reservationId, actualUnits);
   else await releaseReservation(reservationId);
 }
 
@@ -222,15 +223,58 @@ async function campaignUsage(campaignId: string, tool: ConnectorTool): Promise<n
 }
 
 export async function checkCampaignBudget(campaignId: string, tool: ConnectorTool): Promise<GateResult & { remaining?: number }> {
+  const cap = await campaignCap(campaignId, tool);
+  if (cap === null) return { allowed: true };
+  if (cap <= 0) return { allowed: false, reason: `${tool} budget for this campaign is 0.` };
+  // Count in-flight reservations as well as landed calls, for the same reason
+  // checkDailyLimit does: a reservation is committed spend that has not reached
+  // ConnectorLog yet.
+  const [logged, reserved] = await Promise.all([
+    campaignUsage(campaignId, tool),
+    reservationUsage(tool, { scope: "CAMPAIGN", scopeKey: campaignId }),
+  ]);
+  const used = Math.max(logged, reserved);
+  if (used >= cap) return { allowed: false, reason: `${tool} campaign budget reached (${used}/${cap}).` };
+  return { allowed: true, remaining: cap - used };
+}
+
+async function campaignCap(campaignId: string, tool: ConnectorTool): Promise<number | null> {
   const campaign = await prisma.discoveryCampaign.findUnique({ where: { id: campaignId }, select: { creditBudget: true } });
   const budget = parseBudget(campaign?.creditBudget ?? null);
   const key = CAMPAIGN_BUDGET_KEYS[tool];
-  if (!key || budget[key] == null) return { allowed: true };
-  const cap = budget[key];
-  if (cap <= 0) return { allowed: false, reason: `${tool} budget for this campaign is 0.` };
-  const used = await campaignUsage(campaignId, tool);
-  if (used >= cap) return { allowed: false, reason: `${tool} campaign budget reached (${used}/${cap}).` };
-  return { allowed: true, remaining: cap - used };
+  if (!key || budget[key] == null) return null;
+  return budget[key];
+}
+
+/**
+ * Reserve one unit of a CAMPAIGN budget atomically.
+ *
+ * Tavily and Firecrawl are capped per campaign rather than per day, and until
+ * now that cap was only ever read-checked — two concurrent runs of the same
+ * campaign both saw budget remaining and both spent it. Same defect as the
+ * daily cap had, same fix.
+ */
+export async function reserveCampaignCredit(
+  campaignId: string,
+  tool: ConnectorTool,
+  opts?: { action?: string; subjectId?: string | null; runId?: string | null; idempotencyKey?: string | null; estimatedUnits?: number }
+): Promise<{ allowed: true; reservationId: string; remaining: number } | { allowed: false; reason: string }> {
+  const cap = await campaignCap(campaignId, tool);
+  if (cap === null) return { allowed: true, reservationId: "", remaining: Number.MAX_SAFE_INTEGER }; // no campaign cap set
+  const result = await reserveCredit({
+    tool,
+    action: opts?.action,
+    limit: cap,
+    scope: "CAMPAIGN",
+    scopeKey: campaignId,
+    subjectId: opts?.subjectId,
+    campaignId,
+    runId: opts?.runId,
+    idempotencyKey: opts?.idempotencyKey,
+    estimatedUnits: opts?.estimatedUnits,
+  });
+  if (!result.ok) return { allowed: false, reason: result.error };
+  return { allowed: true, reservationId: result.reservationId, remaining: result.remaining };
 }
 
 export async function creditUsageSummary() {
