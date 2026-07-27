@@ -16,12 +16,12 @@
     "atLeast75": 118,
     "atLeast90": 45
   },
-  "precisionAt10": {
+  "gatePassAt10": {
     "rate": 0,
     "passed": 0,
     "of": 10
   },
-  "precisionAt25": {
+  "gatePassAt25": {
     "rate": 0,
     "passed": 0,
     "of": 25

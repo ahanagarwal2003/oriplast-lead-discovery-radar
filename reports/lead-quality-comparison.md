@@ -1,6 +1,6 @@
 # Lead quality — old vs new
 
-Policy `v3.0.0` · evaluated as of `2026-07-26` · 150 cases.
+Policy `v4.0.0` · evaluated as of `2026-07-26` · 150 cases.
 
 The "old" column is not a re-run. It is the score the previous system actually
 shipped, read from the workbooks. The "new" column is the v3 policy scoring the
@@ -14,12 +14,24 @@ same evidence.
 | Cases scoring >= 90 | 45 | — |
 | Tier A | n/a (no class model) | 0 |
 | Tier A or B | n/a | 0 |
-| P@10 (share of top 10 passing all 8 gates) | 0% (0/10) | 0% (0/10) |
-| P@25 | 0% (0/25) | 0% (0/25) |
+| Gate-pass@10 (share of top 10 passing all 8 gates) | 0% (0/10) | 0% (0/10) |
+| Gate-pass@25 | 0% (0/25) | 0% (0/25) |
 
-Both P@N figures judge the top of each ranking by the same yardstick: the eight
-Tier-A gates. That is the prompt's acceptance test — "at least 80% of the top 10
-reviewed results meet every Tier-A gate".
+Both gate-pass figures judge the top of each ranking by the same yardstick: the
+eight Tier-A gates. It is a comparison BETWEEN TWO RANKINGS, not a measurement
+of whether the leads were real — a case can pass every gate and still have been
+a waste of a salesperson's afternoon. It was previously labelled "P@N", which
+read as precision and is not.
+
+### Precision and recall against human judgement
+
+**Not reported.** Not enough human labels to report precision or recall: 0/25 confirmed positives, 0/75 confirmed negatives. Run "npm run benchmark:label -- export".
+
+Every label in `benchmarks/labels.json` is derived from the same specification
+this scorer implements, so scoring against them would measure the rules against
+themselves. No precision or recall figure from this corpus should be quoted
+until a reviewer has confirmed real opportunities through
+`npm run benchmark:label`.
 
 ## Score distribution
 

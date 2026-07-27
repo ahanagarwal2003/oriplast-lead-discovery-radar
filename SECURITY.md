@@ -93,25 +93,49 @@ numbers and personal names to booleans before being committed.
 
 ## Dependency advisories
 
-CI reports every advisory and fails on **critical**. The four remaining
-high/moderate advisories are transitive, have no non-breaking fix, and were
-assessed as not reachable in this application. They are listed here rather than
-suppressed silently, and should be revisited whenever an upstream release makes
-a clean fix available.
+**Current state: `npm audit --omit=dev` reports 0 vulnerabilities.**
 
-| Package | Via | Advisory | Assessment |
+The production chain previously carried 13 advisories (12 high, 1 moderate). All
+were transitive and all were resolved by pinning the fixed versions through
+`overrides` in `package.json` — no package was downgraded, and `npm audit fix
+--force` was not used. Its proposed "fix" was to install `next@9.3.3` and
+`exceljs@3.4.0`, which would have replaced four reachable advisories with six
+years of unpatched ones and broken the XLSX export writer.
+
+| Override | Was | Now | Advisories closed |
 | --- | --- | --- | --- |
-| `sharp` <0.35.0 | bundled by `next` | libvips CVEs | Used only by Next's Image Optimization API. This app serves no remote or user-supplied images. The offered "fix" downgrades Next to 9.3.3. |
-| `postcss` 8.4.31 | bundled inside `next` | sourceMappingURL path traversal / XSS | Build-time only, over first-party CSS. The top-level `postcss` is already 8.5.23. |
-| `brace-expansion` | `eslint` tooling, `exceljs` → `archiver` | DoS via pathological glob | No user-supplied glob patterns reach either path. Dev/build tooling. |
-| `uuid` 8.3.2 | `exceljs` | missing buffer bounds check when `buf` is supplied | Requires calling `uuid` with a caller-provided buffer; `exceljs` does not. The offered fix downgrades `exceljs` to 3.4.0, breaking the XLSX export writer. |
+| `postcss` | 8.4.31 bundled inside `next` | ^8.5.23 | XSS via unescaped `</style>`, arbitrary file read and path traversal via `sourceMappingURL` |
+| `sharp` | 0.34.5 | ^0.35.3 | 4 inherited libvips CVEs (GHSA-f88m-g3jw-g9cj) |
+| `brace-expansion` | ≤5.0.7 via `exceljs` → `archiver` → `glob` → `minimatch` | ^5.0.8 | DoS via unbounded expansion, plus the 6 dependent advisories it cascaded into (`minimatch`, `glob`, `archiver`, `archiver-utils`, `zip-stream`, `readdir-glob`, `rimraf`) |
+| `uuid` | 8.3.2 via `exceljs` | ^11.1.1 | Missing buffer bounds check in v3/v5/v6 |
 
-**Fixed in this work:** Next.js 15.5.20 → 15.5.22, closing eight advisories
+Two of these cross a major version, so they were verified rather than assumed:
+the full test suite, the type check and the production build all pass, and
+ExcelJS was smoke-tested end to end (write a workbook, read it back) because
+`uuid` v11 changed its module shape and no unit test exercises the export writer
+at runtime.
+
+**Standing risk:** an `overrides` block pins a transitive version its parent did
+not choose. If a future `next` or `exceljs` release depends on an API these
+versions do not have, the failure appears at build or run time rather than at
+install time. Re-check this table on every upgrade of either package, and remove
+an override once the parent ships a fixed version of its own.
+
+**Owner:** repository maintainer. **Review by:** 2026-10-28, or at the next
+`next`/`exceljs` major upgrade, whichever comes first.
+
+**Previously fixed:** Next.js 15.5.20 → 15.5.22, closing eight advisories
 including SSRF in rewrites, cache confusion of response bodies, and unauthenticated
 disclosure of internal Server Function endpoints.
 
 ## Known gaps
 
+- **Per-lead ownership does not exist.** The audit's role matrix marks a Sales
+  user's export as "assigned records only", and a Reviewer's campaign management
+  and export as "configurable". There is no assignment on `DiscoveredLead`, so
+  "assigned only" cannot be enforced — and an unenforceable rule must deny
+  rather than allow. Reviewers and Sales users therefore have no `export:all`
+  and no `campaign:manage`. Revisit when lead ownership is modelled.
 - No rate limiting on the login route. Add one before exposing the app publicly.
 - Sessions are stateless signed cookies, so a session cannot be revoked before
   its 12-hour expiry other than by rotating `SESSION_SECRET` (which logs

@@ -1,7 +1,7 @@
 {
   "generatedAt": null,
   "asOfDate": "2026-07-26",
-  "policyVersion": "v3.0.0",
+  "policyVersion": "v4.0.0",
   "tierAThresholds": {
     "overallPriority": 82,
     "opportunityIntent": 75,
@@ -23,15 +23,23 @@
     "RESEARCH_ONLY": 17,
     "STRATEGIC_ACCOUNT_TO_QUALIFY": 51
   },
-  "precisionAt10": {
+  "gatePassAt10": {
     "rate": 0,
     "passed": 0,
     "of": 10
   },
-  "precisionAt25": {
+  "gatePassAt25": {
     "rate": 0,
     "passed": 0,
     "of": 25
+  },
+  "humanReview": {
+    "reportable": false,
+    "humanLabelCount": 0,
+    "positives": 0,
+    "negatives": 0,
+    "reason": "Not enough human labels to report precision or recall: 0/25 confirmed positives, 0/75 confirmed negatives. Run \"npm run benchmark:label -- export\".",
+    "reviewers": []
   },
   "tierACount": 0,
   "tierAorBCount": 0,

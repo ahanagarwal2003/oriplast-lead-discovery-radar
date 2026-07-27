@@ -19,7 +19,7 @@
 //     It reads only fields a discovery pipeline could observe; it never reads a
 //     case's label, or the metrics would measure themselves.
 
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { assessSource } from "../src/lib/constants";
 import { scoreLead, type LeadQualificationInputs, type ScoringSignal } from "../src/services/leadScoring";
@@ -216,12 +216,85 @@ function pct(n: number, d: number): number {
   return d === 0 ? 0 : Math.round((n / d) * 1000) / 10;
 }
 
-/** Fraction of the top N that pass every Tier-A gate. Reported for both the old
- *  and the new ranking, judged by the same yardstick. */
-function precisionAtN(ranked: ScoredCase[], n: number): { rate: number; passed: number; of: number } {
+/**
+ * Fraction of the top N that pass every Tier-A gate, for both rankings, judged
+ * by the same yardstick.
+ *
+ * This is a GATE-PASS RATE, not precision against human judgement. It answers
+ * "how much of what this ranking puts on top would survive the gates", which is
+ * a comparison between two rankings, not a measurement of whether the leads were
+ * real. `humanPrecision` below is the one that needs human labels, and it
+ * refuses to report until it has enough of them.
+ */
+function gatePassAtN(ranked: ScoredCase[], n: number): { rate: number; passed: number; of: number } {
   const top = ranked.slice(0, n);
   const passed = top.filter((c) => c.allGatesPass).length;
   return { rate: pct(passed, top.length), passed, of: top.length };
+}
+
+/** The audit's minimum for reporting a business-performance number at all. */
+const MIN_HUMAN_POSITIVES = 25;
+const MIN_HUMAN_NEGATIVES = 75;
+
+interface HumanLabelRow {
+  caseId: string;
+  label: LeadClassLabel;
+  labelSource: "HUMAN_REVIEW";
+  reviewer: string;
+  reviewDate: string;
+}
+
+/**
+ * Precision and recall against HUMAN labels only.
+ *
+ * Every label in labels.json is derived from the same specification the scorer
+ * implements, so scoring against them measures the rules against themselves.
+ * Until a reviewer has confirmed enough real opportunities, this reports the
+ * shortfall instead of a number — a confident-looking rate computed from
+ * rule-derived labels is worse than no rate at all.
+ */
+function humanPrecision(scored: ScoredCase[], humanLabels: HumanLabelRow[]) {
+  const byCase = new Map(humanLabels.map((l) => [l.caseId, l]));
+  const positives = humanLabels.filter((l) => TIER_AB.includes(l.label));
+  const negatives = humanLabels.filter((l) => !TIER_AB.includes(l.label));
+
+  const shortfall: string[] = [];
+  if (positives.length < MIN_HUMAN_POSITIVES) shortfall.push(`${positives.length}/${MIN_HUMAN_POSITIVES} confirmed positives`);
+  if (negatives.length < MIN_HUMAN_NEGATIVES) shortfall.push(`${negatives.length}/${MIN_HUMAN_NEGATIVES} confirmed negatives`);
+
+  if (shortfall.length > 0) {
+    return {
+      reportable: false as const,
+      humanLabelCount: humanLabels.length,
+      positives: positives.length,
+      negatives: negatives.length,
+      reason: `Not enough human labels to report precision or recall: ${shortfall.join(", ")}. Run "npm run benchmark:label -- export".`,
+      reviewers: [...new Set(humanLabels.map((l) => l.reviewer))],
+    };
+  }
+
+  const predictedPositive = scored.filter((c) => TIER_AB.includes(c.leadClass) && byCase.has(c.id));
+  const truePositives = predictedPositive.filter((c) => TIER_AB.includes(byCase.get(c.id)!.label));
+  const recalled = positives.filter((l) => {
+    const c = scored.find((s) => s.id === l.caseId);
+    return c && TIER_AB.includes(c.leadClass);
+  });
+
+  return {
+    reportable: true as const,
+    humanLabelCount: humanLabels.length,
+    positives: positives.length,
+    negatives: negatives.length,
+    tierABPrecision: { rate: pct(truePositives.length, predictedPositive.length), passed: truePositives.length, of: predictedPositive.length },
+    tierABRecall: { rate: pct(recalled.length, positives.length), passed: recalled.length, of: positives.length },
+    reviewers: [...new Set(humanLabels.map((l) => l.reviewer))],
+  };
+}
+
+function loadHumanLabels(): HumanLabelRow[] {
+  const path = join("benchmarks", "labels.human.json");
+  if (!existsSync(path)) return [];
+  return (JSON.parse(readFileSync(path, "utf8")) as { labels: HumanLabelRow[] }).labels;
 }
 
 function distribution(scored: ScoredCase[], key: (c: ScoredCase) => number | null): Record<string, number> {
@@ -292,8 +365,8 @@ function main() {
     scoredCaseCount: oldRanked.length,
     scoreDistribution: distribution(scored, (c) => c.oldScore),
     highScoring: { atLeast75: oldHigh.length, atLeast90: scored.filter((c) => (c.oldScore ?? 0) >= 90).length },
-    precisionAt10: precisionAtN(oldRanked, 10),
-    precisionAt25: precisionAtN(oldRanked, 25),
+    gatePassAt10: gatePassAtN(oldRanked, 10),
+    gatePassAt25: gatePassAtN(oldRanked, 25),
     top10: oldRanked.slice(0, 10).map((c) => ({ id: c.id, entity: c.entityName, oldScore: c.oldScore, failedGates: c.failedGates })),
   };
 
@@ -308,8 +381,11 @@ function main() {
       acc[c.leadClass] = (acc[c.leadClass] ?? 0) + 1;
       return acc;
     }, {}),
-    precisionAt10: precisionAtN(newRanked, 10),
-    precisionAt25: precisionAtN(newRanked, 25),
+    gatePassAt10: gatePassAtN(newRanked, 10),
+    gatePassAt25: gatePassAtN(newRanked, 25),
+    // The only figures on this page that measure lead quality rather than rule
+    // self-consistency. Absent until a human has labelled enough cases.
+    humanReview: humanPrecision(scored, loadHumanLabels()),
     tierACount: tierA.length,
     tierAorBCount: tierAorB.length,
     tierAFalsePositives: {
@@ -345,8 +421,14 @@ function main() {
   writeFileSync(join(OUT_DIR, "lead-quality-comparison.md"), renderComparison(baseline, after, scored));
 
   console.log(`Scored ${scored.length} cases under policy ${SCORING_POLICY_VERSION} (as of ${asOfDate}).\n`);
-  console.log(`  Old: ${baseline.highScoring.atLeast75} cases >= 75, P@10 ${baseline.precisionAt10.rate}%, P@25 ${baseline.precisionAt25.rate}%`);
-  console.log(`  New: ${after.tierACount} Tier A, ${after.tierAorBCount} Tier A+B, P@10 ${after.precisionAt10.rate}%, P@25 ${after.precisionAt25.rate}%`);
+  console.log(`  Old: ${baseline.highScoring.atLeast75} cases >= 75, gate-pass@10 ${baseline.gatePassAt10.rate}%, @25 ${baseline.gatePassAt25.rate}%`);
+  console.log(`  New: ${after.tierACount} Tier A, ${after.tierAorBCount} Tier A+B, gate-pass@10 ${after.gatePassAt10.rate}%, @25 ${after.gatePassAt25.rate}%`);
+  console.log("");
+  if (after.humanReview.reportable) {
+    console.log(`  Human-labelled Tier A/B precision ${after.humanReview.tierABPrecision.rate}% (${after.humanReview.tierABPrecision.passed}/${after.humanReview.tierABPrecision.of}), recall ${after.humanReview.tierABRecall.rate}%`);
+  } else {
+    console.log(`  Human-labelled precision/recall: NOT REPORTED. ${after.humanReview.reason}`);
+  }
   console.log(`\nWrote ${OUT_DIR}/lead-quality-{baseline,after}.json and lead-quality-comparison.md`);
 }
 
@@ -367,8 +449,8 @@ function renderComparison(
   const b = baseline as {
     scoreDistribution: Record<string, number>;
     highScoring: { atLeast75: number; atLeast90: number };
-    precisionAt10: { rate: number; passed: number; of: number };
-    precisionAt25: { rate: number; passed: number; of: number };
+    gatePassAt10: { rate: number; passed: number; of: number };
+    gatePassAt25: { rate: number; passed: number; of: number };
     top10: { id: string; entity: string; oldScore: number | null; failedGates: string[] }[];
     caseCount: number;
     asOfDate: string;
@@ -376,8 +458,9 @@ function renderComparison(
   const a = after as {
     scoreDistribution: Record<string, number>;
     classDistribution: Record<string, number>;
-    precisionAt10: { rate: number; passed: number; of: number };
-    precisionAt25: { rate: number; passed: number; of: number };
+    gatePassAt10: { rate: number; passed: number; of: number };
+    gatePassAt25: { rate: number; passed: number; of: number };
+    humanReview: ReturnType<typeof humanPrecision>;
     tierACount: number;
     tierAorBCount: number;
     tierAFalsePositives: { labelledTierA: number; falsePositives: number; rate: number };
@@ -411,14 +494,28 @@ ${table(
     ["Cases scoring >= 90", b.highScoring.atLeast90, "—"],
     ["Tier A", "n/a (no class model)", a.tierACount],
     ["Tier A or B", "n/a", a.tierAorBCount],
-    [`P@10 (share of top 10 passing all 8 gates)`, `${b.precisionAt10.rate}% (${b.precisionAt10.passed}/${b.precisionAt10.of})`, `${a.precisionAt10.rate}% (${a.precisionAt10.passed}/${a.precisionAt10.of})`],
-    [`P@25`, `${b.precisionAt25.rate}% (${b.precisionAt25.passed}/${b.precisionAt25.of})`, `${a.precisionAt25.rate}% (${a.precisionAt25.passed}/${a.precisionAt25.of})`],
+    [`Gate-pass@10 (share of top 10 passing all 8 gates)`, `${b.gatePassAt10.rate}% (${b.gatePassAt10.passed}/${b.gatePassAt10.of})`, `${a.gatePassAt10.rate}% (${a.gatePassAt10.passed}/${a.gatePassAt10.of})`],
+    [`Gate-pass@25`, `${b.gatePassAt25.rate}% (${b.gatePassAt25.passed}/${b.gatePassAt25.of})`, `${a.gatePassAt25.rate}% (${a.gatePassAt25.passed}/${a.gatePassAt25.of})`],
   ]
 )}
 
-Both P@N figures judge the top of each ranking by the same yardstick: the eight
-Tier-A gates. That is the prompt's acceptance test — "at least 80% of the top 10
-reviewed results meet every Tier-A gate".
+Both gate-pass figures judge the top of each ranking by the same yardstick: the
+eight Tier-A gates. It is a comparison BETWEEN TWO RANKINGS, not a measurement
+of whether the leads were real — a case can pass every gate and still have been
+a waste of a salesperson's afternoon. It was previously labelled "P@N", which
+read as precision and is not.
+
+### Precision and recall against human judgement
+
+${a.humanReview.reportable
+  ? `Tier A/B precision ${a.humanReview.tierABPrecision.rate}% (${a.humanReview.tierABPrecision.passed}/${a.humanReview.tierABPrecision.of}), recall ${a.humanReview.tierABRecall.rate}% (${a.humanReview.tierABRecall.passed}/${a.humanReview.tierABRecall.of}), from ${a.humanReview.humanLabelCount} labels by ${a.humanReview.reviewers.join(", ")}.`
+  : `**Not reported.** ${a.humanReview.reason}
+
+Every label in \`benchmarks/labels.json\` is derived from the same specification
+this scorer implements, so scoring against them would measure the rules against
+themselves. No precision or recall figure from this corpus should be quoted
+until a reviewer has confirmed real opportunities through
+\`npm run benchmark:label\`.`}
 
 ## Score distribution
 
