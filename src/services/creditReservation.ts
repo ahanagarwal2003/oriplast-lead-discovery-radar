@@ -92,18 +92,35 @@ export async function reserveCredit(params: ReserveParams): Promise<ReservationR
     return { ok: false, error: `${params.tool} ${scope.toLowerCase()} limit is 0.`, used: 0, limit: params.limit };
   }
 
-  const where = { tool: params.tool, action, scope, scopeKey, status: { in: ["RESERVED", "CONSUMED"] } };
+  const scopeWhere = { tool: params.tool, action, scope, scopeKey };
+  // What the cap counts: committed spend. A RELEASED row is a call that failed
+  // and gave its budget back, so it must not count against the limit.
+  const committedWhere = { ...scopeWhere, status: { in: ["RESERVED", "CONSUMED"] } };
 
   // Bounded retries: at most one attempt per slot up to the cap, plus a little
   // headroom for contention. Without a bound, heavy contention could spin.
   const maxAttempts = params.limit + 5;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const used = await prisma.creditReservation.count({ where });
-    if (used >= params.limit) {
-      return { ok: false, error: `${params.tool} ${scope.toLowerCase()} limit reached (${used}/${params.limit}).`, used, limit: params.limit };
+    // Two different counts, and conflating them was a real bug. The slot number
+    // must be monotonic over EVERY row ever written in this scope, because a
+    // released row still occupies its slot under the unique constraint. Deriving
+    // the slot from the committed count instead meant that after one failed
+    // call released slot 0, the next reservation computed slot 0 again, collided
+    // with the released row, and retried the same number until it gave up with
+    // "could not reserve under contention" — while the budget was almost
+    // entirely unspent. Firecrawl surfaced it immediately: page scrapes fail
+    // often, so the second scrape of every run was refused.
+    const [committed, everWritten] = await Promise.all([
+      prisma.creditReservation.count({ where: committedWhere }),
+      prisma.creditReservation.count({ where: scopeWhere }),
+    ]);
+    if (committed >= params.limit) {
+      return { ok: false, error: `${params.tool} ${scope.toLowerCase()} limit reached (${committed}/${params.limit}).`, used: committed, limit: params.limit };
     }
 
-    const slot = used;
+    // `+ attempt` so a genuine collision advances instead of retrying the same
+    // number, which is what makes the bounded loop terminate usefully.
+    const slot = everWritten + attempt;
     try {
       const reservation = await prisma.creditReservation.create({
         data: {
@@ -120,7 +137,7 @@ export async function reserveCredit(params: ReserveParams): Promise<ReservationR
           idempotencyKey: params.idempotencyKey ?? null,
         },
       });
-      return { ok: true, reservationId: reservation.id, slot, remaining: params.limit - used - 1, reused: false };
+      return { ok: true, reservationId: reservation.id, slot, remaining: params.limit - committed - 1, reused: false };
     } catch (e) {
       // Someone else took this slot, or won the race on the idempotency key.
       if (!isUniqueViolation(e)) throw e;
@@ -134,8 +151,8 @@ export async function reserveCredit(params: ReserveParams): Promise<ReservationR
     }
   }
 
-  const used = await prisma.creditReservation.count({ where });
-  return { ok: false, error: `Could not reserve a ${params.tool} credit under contention.`, used, limit: params.limit };
+  const committed = await prisma.creditReservation.count({ where: committedWhere });
+  return { ok: false, error: `Could not reserve a ${params.tool} credit under contention.`, used: committed, limit: params.limit };
 }
 
 /** Mark a reservation as actually spent, recording what it really cost. */

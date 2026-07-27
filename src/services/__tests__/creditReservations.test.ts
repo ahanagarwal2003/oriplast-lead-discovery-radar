@@ -103,6 +103,80 @@ describe("campaign and daily budgets are separate ceilings", () => {
   });
 });
 
+// Found by the live run, not by a unit test: with a Firecrawl budget of 6 and
+// one used, the SECOND scrape of every run was refused with "could not reserve
+// under contention". A released reservation still occupies its slot under the
+// unique constraint, but the slot was derived from the COMMITTED count — which
+// excludes released rows. So after a failed call released slot 0, the next
+// reservation computed slot 0 again, collided, and retried the same number until
+// it gave up, while the budget sat almost entirely unspent.
+describe("the slot allocator", () => {
+  /** The two counts the real reservation makes, against an in-memory store. */
+  function reserve(rows: { slot: number; status: string }[], limit: number): { ok: boolean; slot?: number; error?: string } {
+    const maxAttempts = limit + 5;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const committed = rows.filter((r) => r.status === "RESERVED" || r.status === "CONSUMED").length;
+      const everWritten = rows.length;
+      if (committed >= limit) return { ok: false, error: "limit reached" };
+
+      const slot = everWritten + attempt;
+      if (rows.some((r) => r.slot === slot)) continue; // unique-constraint collision
+      rows.push({ slot, status: "RESERVED" });
+      return { ok: true, slot };
+    }
+    return { ok: false, error: "under contention" };
+  }
+
+  it("does not let a released reservation block the next one", () => {
+    const rows: { slot: number; status: string }[] = [];
+    const first = reserve(rows, 6);
+    expect(first.ok).toBe(true);
+    rows[0].status = "RELEASED"; // the call failed and gave its budget back
+
+    const second = reserve(rows, 6);
+    expect(second.ok, second.error).toBe(true);
+    expect(second.slot).not.toBe(first.slot);
+  });
+
+  it("survives a long run of failures without exhausting a healthy budget", () => {
+    const rows: { slot: number; status: string }[] = [];
+    for (let i = 0; i < 5; i++) {
+      const r = reserve(rows, 6);
+      expect(r.ok, `attempt ${i}: ${r.error}`).toBe(true);
+      rows[rows.length - 1].status = "RELEASED";
+    }
+    // Nothing was ever committed, so the whole budget must still be available.
+    expect(reserve(rows, 6).ok).toBe(true);
+  });
+
+  it("still enforces the cap on committed spend", () => {
+    const rows: { slot: number; status: string }[] = [];
+    for (let i = 0; i < 3; i++) {
+      reserve(rows, 3);
+      rows[rows.length - 1].status = "CONSUMED";
+    }
+    const overCap = reserve(rows, 3);
+    expect(overCap.ok).toBe(false);
+    expect(overCap.error).toContain("limit reached");
+  });
+
+  it("takes the next free slot when rows already exist", () => {
+    const rows = [{ slot: 0, status: "RESERVED" }];
+    const next = reserve(rows, 5);
+    expect(next.ok).toBe(true);
+    expect(next.slot).toBe(1);
+  });
+
+  it("advances past a slot a concurrent writer already took", () => {
+    // One row exists but at slot 1, so the computed slot (everWritten = 1)
+    // collides. The retry must move on rather than spinning on the same number.
+    const rows = [{ slot: 1, status: "RESERVED" }];
+    const next = reserve(rows, 5);
+    expect(next.ok).toBe(true);
+    expect(next.slot).toBe(2);
+  });
+});
+
 describe("usage dates", () => {
   it("uses the local calendar date, since a daily cap is a business-day concept", () => {
     const date = usageDateFor(new Date(2026, 6, 28, 23, 30));
