@@ -1,5 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { isDue, withinWindow } from "../scheduler";
+
+const SCHEDULER = readFileSync(join(process.cwd(), "src/services/scheduler.ts"), "utf8");
 
 const NOW = new Date("2026-07-15T12:00:00Z");
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86400000);
@@ -61,5 +65,58 @@ describe("withinWindow", () => {
   it("requires now inside a closed window", () => {
     expect(withinWindow(daysAgo(10), daysAgo(1), NOW)).toBe(false);
     expect(withinWindow(daysAgo(10), daysAgo(-10), NOW)).toBe(true);
+  });
+});
+
+// A scheduled run used to call runCampaign() and stop, leaving every result in
+// the Source Review Queue for a human to click through one at a time. Nothing
+// the rebuild added — verification, official-source recovery, scoring,
+// classification — ever ran on scheduled work.
+describe("a scheduled run completes the funnel", () => {
+  it("carries results through extraction and conversion, not just discovery", () => {
+    expect(SCHEDULER).toMatch(/await extractSource\(raw\.id\)/);
+    expect(SCHEDULER).toMatch(/await convertToLead\(raw\.id\)/);
+  });
+
+  it("never triggers enrichment — that stays an explicit human approval", () => {
+    // Clay/Apollo/Nimble are the expensive calls and the ones the audit's role
+    // matrix reserves for an Admin. An autonomous tick must not spend them.
+    for (const forbidden of ["enrichWithClay", "enrichWithApollo", "enrichWithNimble"]) {
+      expect(SCHEDULER, forbidden).not.toContain(forbidden);
+    }
+  });
+
+  it("locks per campaign as well as per tick", () => {
+    // The tick lock stops two ticks overlapping; it knows nothing about a
+    // manual run of the same campaign started from the UI.
+    expect(SCHEDULER).toMatch(/withLock\("cron:tick"/);
+    expect(SCHEDULER).toMatch(/withLock\(`campaign:\$\{c\.id\}`/);
+  });
+
+  it("does not let one bad result abort the batch", () => {
+    // Each failure is counted and the loop moves on. The only early exit is the
+    // budget case below, which is a different situation: it applies to every
+    // result after it too.
+    expect(SCHEDULER).toMatch(/summary\.extractionFailed\+\+;[\s\S]{0,600}?continue;/);
+    expect(SCHEDULER).toMatch(/summary\.conversionFailed\+\+;[\s\S]{0,300}?continue;/);
+    expect(SCHEDULER).toMatch(/extractionFailed: number;/);
+    expect(SCHEDULER).toMatch(/conversionFailed: number;/);
+  });
+
+  it("stops early when a budget is exhausted instead of retrying it per result", () => {
+    expect(SCHEDULER).toMatch(/budget\|cap reached\|limit/);
+  });
+
+  it("queues Tier A, Tier B and evidence-uplift work separately", () => {
+    expect(SCHEDULER).toMatch(/tierA/);
+    expect(SCHEDULER).toMatch(/tierB/);
+    expect(SCHEDULER).toMatch(/evidenceUplift/);
+    // Uplift is a research action, not a sales action — different queue.
+    expect(SCHEDULER).toMatch(/LIFTABLE_CAPS/);
+  });
+
+  it("reports per-stage diagnostics rather than a bare count", () => {
+    expect(SCHEDULER).toMatch(/notes: string\[\]/);
+    expect(SCHEDULER).toMatch(/qualification\.notes\.unshift/);
   });
 });
