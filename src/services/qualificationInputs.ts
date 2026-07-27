@@ -1,14 +1,37 @@
-// Bridge: turn what the pipeline knows about a lead into v3 scorer inputs.
+// Bridge: turn what the pipeline knows about a lead into scorer inputs.
 //
-// Two entry points, deliberately sharing their derivation logic so a lead
-// scores identically whether it was just discovered (from an in-memory
-// LeadAnalysis) or is being re-scored later (from persisted rows). Divergence
-// between those two paths is how a lead's score used to change on re-analysis
-// without any new evidence.
+// Two entry points — one for a freshly discovered lead (in-memory LeadAnalysis
+// plus whatever Stage B and Stage C established), one for a lead being re-scored
+// from persisted rows. They MUST agree. Divergence between them is how a lead's
+// class used to change on re-analysis with no new evidence.
+//
+// Three rules keep them honest:
+//
+//   1. Every field either comes from a shared derivation helper below, or is
+//      read from a column that `qualificationColumns()` wrote. Nothing is
+//      computed one way here and a different way there.
+//   2. Evidence crosses the boundary only through `evidenceMapper`, so the
+//      signals scored before persistence are built from the exact rows that are
+//      about to be written.
+//   3. Callers do not patch the result afterwards. Stage B/C findings arrive as
+//      context, because a post-hoc `{...inputs, route: {...}}` splice at the
+//      call site is a divergence the re-score path cannot reproduce.
 
 import { assessSource, registrableDomain, type SourceRole } from "@/lib/constants";
-import type { LeadQualificationInputs, ScoringSignal, DateCertainty, EntityRole } from "./leadScoring";
+import type { LeadQualificationInputs, ScoringSignal, EntityRole } from "./leadScoring";
 import type { LeadAnalysis } from "./llmInference";
+import {
+  normaliseDate,
+  toEvidenceCreateInput,
+  toScoringSignal,
+  toScoringSignals,
+  type AssertedEvidence,
+  type EvidenceCreateInput,
+  type EvidenceSourceContext,
+  type PersistedEvidenceRow,
+} from "./evidenceMapper";
+
+export { normaliseDate, toScoringSignal, toScoringSignals };
 
 /** Generic next-action text that does not tell a salesperson what to do. */
 const GENERIC_ACTION = /^(contact|reach out to|follow up|call|email|research|review|check)\b[^.]{0,40}$/i;
@@ -21,34 +44,6 @@ export function isEntitySpecificAction(text: string | null | undefined, entityNa
   // entity itself — something that could only have been written for this lead.
   const specific = /\b(nit|boq|rfq|tender|emd|catalogue|price list|sample|drawing|spec|portal|registration|empanel|quotation|datasheet|iso|is \d|pn\d|mm|km|container)\b/i;
   return specific.test(t) || Boolean(entityName && entityName.length > 4 && t.toLowerCase().includes(entityName.toLowerCase().slice(0, 12)));
-}
-
-/** ISO date out of the fuzzy date text the LLM returns ("Q3 2026", "20 Jun 2026"). */
-export function normaliseDate(text: string | null | undefined): { date: string | null; certainty: DateCertainty } {
-  const v = (text ?? "").trim();
-  if (!v) return { date: null, certainty: "UNKNOWN" };
-
-  const iso = v.match(/(\d{4})-(\d{2})-(\d{2})/);
-  if (iso) return { date: `${iso[1]}-${iso[2]}-${iso[3]}`, certainty: "EXACT" };
-
-  const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-  const dmy = v.match(/(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})/);
-  if (dmy) {
-    const m = months.indexOf(dmy[2].slice(0, 3).toLowerCase());
-    if (m >= 0) return { date: `${dmy[3]}-${String(m + 1).padStart(2, "0")}-${dmy[1].padStart(2, "0")}`, certainty: "EXACT" };
-  }
-  // "Q3 2026" / "March 2026" / "2026" pin a period, not a day.
-  const monthYear = v.match(/([A-Za-z]{3,})\s+(\d{4})/);
-  if (monthYear) {
-    const m = months.indexOf(monthYear[1].slice(0, 3).toLowerCase());
-    if (m >= 0) return { date: `${monthYear[2]}-${String(m + 1).padStart(2, "0")}-01`, certainty: "APPROXIMATE" };
-  }
-  const quarter = v.match(/Q([1-4])\s*,?\s*(\d{4})/i);
-  if (quarter) return { date: `${quarter[2]}-${String(Number(quarter[1]) * 3 - 2).padStart(2, "0")}-01`, certainty: "APPROXIMATE" };
-  const year = v.match(/\b(20\d{2})\b/);
-  if (year) return { date: `${year[1]}-01-01`, certainty: "APPROXIMATE" };
-
-  return { date: null, certainty: "UNKNOWN" };
 }
 
 /** Manufacturer/seller language means this organisation competes with Ori-Plast
@@ -89,41 +84,84 @@ export function looksLikeNamedEntity(name: string | null | undefined, sourceUrl?
   return true;
 }
 
-function toSignals(
-  rows: {
-    signalType: string;
-    sourceTier: number;
-    confidence: number;
-    independentSignalGroup: string | null;
-    status: string;
-    factOrInference?: string;
-    sourceUrl?: string | null;
-    sourceRole?: string | null;
-    claimText?: string | null;
-    eventDate?: string | null;
-    publishedDate?: string | null;
-    dateCertainty?: string | null;
-    syndicationGroup?: string | null;
-    contradicted?: boolean;
-  }[]
-): ScoringSignal[] {
-  return rows.map((s) => ({
-    signalType: s.signalType,
-    sourceTier: s.sourceTier,
-    confidence: s.confidence,
-    independentSignalGroup: s.independentSignalGroup,
-    status: s.status,
-    factOrInference: s.factOrInference,
-    sourceUrl: s.sourceUrl ?? null,
-    sourceRole: (s.sourceRole as SourceRole | null) ?? null,
-    claimText: s.claimText ?? null,
-    eventDate: s.eventDate ?? null,
-    publishedDate: s.publishedDate ?? null,
-    dateCertainty: (s.dateCertainty as DateCertainty | null) ?? "UNKNOWN",
-    syndicationGroup: s.syndicationGroup ?? null,
-    contradicted: s.contradicted ?? false,
-  }));
+// -------------------------------------------------------- shared derivations
+//
+// Both entry points call these. If a rule needs changing it changes in one
+// place, and the round-trip test proves both paths moved together.
+
+const LISTING_SIGNAL_TYPES = ["DISTRIBUTOR_PRODUCT_LISTING", "COMPETITOR_BRAND_LISTING"];
+
+function deriveEvidenceFlags(params: {
+  signals: { signalType: string }[];
+  opportunities: { confidence: string; estQuantityText?: string | null }[];
+  officialConfirmed: boolean;
+  isReconstructed: boolean;
+}): NonNullable<LeadQualificationInputs["evidence"]> {
+  const { signals, opportunities } = params;
+  return {
+    isProductListingOnly: signals.length > 0 && signals.every((s) => LISTING_SIGNAL_TYPES.includes(s.signalType)),
+    isGenericProjectNews: opportunities.length === 0 && signals.some((s) => s.signalType === "PROJECT_ANNOUNCEMENT"),
+    hasOfficialConfirmation: params.officialConfirmed,
+    hasProductLevelEvidence: opportunities.some((o) => o.confidence !== "LOW"),
+    hasQuantityEvidence: opportunities.some((o) => Boolean(o.estQuantityText)),
+    isReconstructed: params.isReconstructed,
+  };
 }
+
+/** What Stage C established about how to approach this lead. */
+export interface RouteFacts {
+  type: string | null;
+  portalUrl: string | null;
+  epcRoute: string | null;
+  registrationPath: string | null;
+  enquiryRoute: string | null;
+  actionText: string | null;
+  actionOwner: string | null;
+  actionChannel: string | null;
+  requiredDocuments: string[];
+}
+
+function deriveRouteAndAction(params: {
+  facts: RouteFacts;
+  entityName: string | null;
+  chain: { role: string; personName: string | null; orgName: string | null }[];
+  hasEmail: boolean;
+  hasPhone: boolean;
+  deadline: string | null;
+  actionIsEntitySpecific: boolean | null;
+}): Pick<LeadQualificationInputs, "route" | "action"> {
+  const { facts, chain } = params;
+  const namedPerson = chain.find((m) => m.personName)?.personName ?? null;
+
+  // A route type of NONE means Stage C could not find a path; the generated
+  // "next research step" text must not clear the concrete-action gate however
+  // many tender words it happens to contain.
+  const specific =
+    params.actionIsEntitySpecific ??
+    (facts.type !== "NONE" && isEntitySpecificAction(facts.actionText, params.entityName));
+
+  return {
+    route: {
+      officialPortalUrl: facts.portalUrl,
+      namedPerson,
+      verifiedContact: params.hasEmail || params.hasPhone,
+      epcOrContractorRoute:
+        facts.epcRoute ?? chain.find((m) => ["EPC", "MAIN_CONTRACTOR", "MEP_CONSULTANT"].includes(m.role))?.orgName ?? null,
+      enquiryRoute: facts.enquiryRoute,
+      registrationPath: facts.registrationPath,
+    },
+    action: {
+      text: facts.actionText,
+      isEntitySpecific: specific,
+      owner: facts.actionOwner,
+      channel: facts.actionChannel,
+      dueDate: params.deadline,
+      requiredDocuments: facts.requiredDocuments,
+    },
+  };
+}
+
+// ------------------------------------------------------------- fresh analysis
 
 export interface AnalysisContext {
   engineType: string;
@@ -137,36 +175,99 @@ export interface AnalysisContext {
   pageText?: string | null;
   /** Set once Stage B has confirmed the domain belongs to the named entity. */
   verifiedOfficialDomain?: boolean;
+  /** True only when an official source was MATCHED to this event. Never true
+   *  merely because an official-looking domain appeared in search results. */
+  officialMatchAccepted?: boolean;
+  /** Stage C's constructed route. Absent for callers that score before it runs. */
+  salesRoute?: RouteFacts;
+  /** Extra evidence Stage B recovered — a matched official source arrives here
+   *  as a real signal, not as a boolean. */
+  extraEvidence?: { evidence: AssertedEvidence; source: EvidenceSourceContext }[];
+  timingVerifiedExtension?: boolean;
+  /** ISO date the source was fetched. Defaults to `asOfDate`, then today. */
+  accessedDate?: string;
   asOfDate?: string;
+  extractedBy?: "LLM" | "RULES" | "MANUAL";
 }
 
-/** Build scorer inputs from a fresh (in-memory) analysis. */
+function today(ctx: { asOfDate?: string }): string {
+  return ctx.asOfDate ?? new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * The evidence rows a fresh analysis will produce, before they are written.
+ *
+ * Conversion scores from these and then persists these — one derivation, so the
+ * returned score and the stored score cannot disagree.
+ */
+export function evidenceRowsFromAnalysis(analysis: LeadAnalysis, ctx: AnalysisContext, leadId = ""): EvidenceCreateInput[] {
+  const source: EvidenceSourceContext = {
+    sourceUrl: ctx.url ?? null,
+    verifiedOfficialDomain: ctx.verifiedOfficialDomain,
+    accessedDate: ctx.accessedDate ?? today(ctx),
+    extractedBy: ctx.extractedBy ?? "LLM",
+  };
+  const rows = analysis.evidenceSignals.map((s) => toEvidenceCreateInput(leadId, s, source));
+  for (const extra of ctx.extraEvidence ?? []) {
+    rows.push(toEvidenceCreateInput(leadId, extra.evidence, extra.source));
+  }
+  return rows;
+}
+
+function defaultRouteFacts(analysis: LeadAnalysis, ctx: AnalysisContext, officialSourceUrl: string | null): RouteFacts {
+  return {
+    type: null,
+    portalUrl: officialSourceUrl,
+    epcRoute: null,
+    registrationPath: analysis.evidenceSignals.some((s) => s.signalType === "VENDOR_REGISTRATION")
+      ? "Vendor registration route identified"
+      : null,
+    enquiryRoute: analysis.companyProfile.likelyDomain,
+    actionText: analysis.nextAction,
+    actionOwner: null,
+    actionChannel: analysis.routeToMarket !== "UNKNOWN" ? analysis.routeToMarket : null,
+    requiredDocuments: [],
+  };
+}
+
+/** Build scorer inputs from a fresh (in-memory) analysis plus Stage B/C facts. */
 export function inputsFromAnalysis(analysis: LeadAnalysis, ctx: AnalysisContext): LeadQualificationInputs {
   const source = assessSource(ctx.url, { verifiedOfficialDomain: ctx.verifiedOfficialDomain });
-  const domain = registrableDomain(ctx.url);
   const name = ctx.companyName ?? analysis.companyProfile.name;
 
-  const signals = toSignals(
-    analysis.evidenceSignals.map((s) => {
-      const { date, certainty } = normaliseDate(s.sourceDateText);
-      return {
-        signalType: s.signalType,
-        sourceTier: source.tier,
-        confidence: s.confidence,
-        independentSignalGroup: s.independentGroupKey ?? domain,
-        status: "ACTIVE",
-        factOrInference: s.factOrInference,
-        sourceUrl: ctx.url ?? null,
-        sourceRole: source.role,
-        claimText: s.whatItProves ?? s.description ?? s.title,
-        eventDate: date,
-        dateCertainty: certainty,
-      };
-    })
-  );
+  const rows = evidenceRowsFromAnalysis(analysis, ctx);
+  const signals: ScoringSignal[] = rows.map(toScoringSignal);
 
   const window = analysis.procurementWindow;
   const deadline = normaliseDate(window.endEstimate).date;
+  const officialConfirmed = Boolean(ctx.officialMatchAccepted) || source.role === "OFFICIAL";
+
+  const routeFacts = ctx.salesRoute ?? defaultRouteFacts(analysis, ctx, source.role === "OFFICIAL" ? (ctx.url ?? null) : null);
+  const chain = analysis.decisionChain.map((m) => ({
+    role: m.role,
+    personName: m.personName,
+    orgName: m.orgName,
+    influence: m.influence,
+    identified: m.identified,
+  }));
+
+  const { route, action } = deriveRouteAndAction({
+    facts: routeFacts,
+    entityName: name,
+    chain,
+    hasEmail: ctx.hasEmail,
+    hasPhone: ctx.hasPhone,
+    deadline,
+    actionIsEntitySpecific: null,
+  });
+
+  const opportunities = analysis.productOpportunities.map((o) => ({
+    productCategory: o.productCategory,
+    confidence: o.confidence,
+    estValueBand: o.estValueBand,
+    competitorBrand: o.competitorBrand,
+    estQuantityText: o.estQuantityText,
+  }));
 
   return {
     engineType: ctx.engineType,
@@ -177,19 +278,8 @@ export function inputsFromAnalysis(analysis: LeadAnalysis, ctx: AnalysisContext)
     geography: ctx.geography,
     asOfDate: ctx.asOfDate,
     signals,
-    chain: analysis.decisionChain.map((m) => ({
-      role: m.role,
-      personName: m.personName,
-      orgName: m.orgName,
-      influence: m.influence,
-      identified: m.identified,
-    })),
-    opportunities: analysis.productOpportunities.map((o) => ({
-      productCategory: o.productCategory,
-      confidence: o.confidence,
-      estValueBand: o.estValueBand,
-      competitorBrand: o.competitorBrand,
-    })),
+    chain,
+    opportunities,
     historical: analysis.historicalRequirements.map((h) => ({ isRecurring: h.isRecurring, productCategory: h.productCategory })),
     accountProfile: analysis.accountProfile
       ? { accountType: analysis.accountProfile.accountType, repeatPotential: analysis.accountProfile.repeatPotential, demandFrequency: analysis.accountProfile.demandFrequency }
@@ -203,39 +293,23 @@ export function inputsFromAnalysis(analysis: LeadAnalysis, ctx: AnalysisContext)
       isNamedEntity: looksLikeNamedEntity(name, ctx.url),
       certainty: analysis.overallConfidence,
     },
-    route: {
-      officialPortalUrl: source.role === "OFFICIAL" ? (ctx.url ?? null) : null,
-      namedPerson: analysis.decisionChain.find((m) => m.personName)?.personName ?? null,
-      verifiedContact: ctx.hasEmail || ctx.hasPhone,
-      epcOrContractorRoute: analysis.decisionChain.find((m) => ["EPC", "MAIN_CONTRACTOR", "MEP_CONSULTANT"].includes(m.role))?.orgName ?? null,
-      enquiryRoute: analysis.companyProfile.likelyDomain,
-      registrationPath: analysis.evidenceSignals.some((s) => s.signalType === "VENDOR_REGISTRATION") ? "Vendor registration route identified" : null,
-    },
-    action: {
-      text: analysis.nextAction,
-      isEntitySpecific: isEntitySpecificAction(analysis.nextAction, name),
-      owner: null,
-      channel: analysis.routeToMarket !== "UNKNOWN" ? analysis.routeToMarket : null,
-      dueDate: deadline,
-      requiredDocuments: [],
-    },
+    route,
+    action,
     timing: {
       deadline,
-      verifiedExtension: false,
+      verifiedExtension: Boolean(ctx.timingVerifiedExtension),
       nextMilestone: window.startEstimate,
     },
-    evidence: {
-      isProductListingOnly:
-        analysis.evidenceSignals.length > 0 &&
-        analysis.evidenceSignals.every((s) => ["DISTRIBUTOR_PRODUCT_LISTING", "COMPETITOR_BRAND_LISTING"].includes(s.signalType)),
-      isGenericProjectNews: analysis.productOpportunities.length === 0 && analysis.evidenceSignals.some((s) => s.signalType === "PROJECT_ANNOUNCEMENT"),
-      hasOfficialConfirmation: source.role === "OFFICIAL",
-      hasProductLevelEvidence: analysis.productOpportunities.some((o) => o.confidence !== "LOW"),
-      hasQuantityEvidence: analysis.productOpportunities.some((o) => Boolean(o.estQuantityText)),
+    evidence: deriveEvidenceFlags({
+      signals,
+      opportunities,
+      officialConfirmed,
       isReconstructed: !ctx.url,
-    },
+    }),
   };
 }
+
+// ------------------------------------------------------------------ persisted
 
 /** The persisted-row shape `rescoreLead` reads. Structural, so a Prisma include
  *  satisfies it without importing generated types here. */
@@ -256,7 +330,27 @@ export interface PersistedLead {
   windowStartEstimate: string | null;
   windowEndEstimate: string | null;
   sourceUrls: string | null;
-  evidenceSignals: Parameters<typeof toSignals>[0];
+  overallConfidence: number;
+
+  // v4 qualification columns.
+  entityRole: string | null;
+  entityCertainty: number | null;
+  isReconstructed: boolean | null;
+  verifiedOfficialDomain: boolean;
+  hasOfficialConfirmation: boolean;
+  salesRouteType: string | null;
+  officialPortalUrl: string | null;
+  epcRoute: string | null;
+  registrationPath: string | null;
+  enquiryRoute: string | null;
+  actionOwner: string | null;
+  actionChannel: string | null;
+  actionDueDate: string | null;
+  actionRequiredDocuments: string | null;
+  actionIsEntitySpecific: boolean | null;
+  timingVerifiedExtension: boolean;
+
+  evidenceSignals: PersistedEvidenceRow[];
   decisionChain: { role: string; personName: string | null; orgName: string | null; influence: string; identified: boolean }[];
   productOpportunities: { productCategory: string; confidence: string; estValueBand: string; competitorBrand: string | null; estQuantityText: string | null }[];
   historicalRequirements: { isRecurring: boolean; productCategory: string | null }[];
@@ -265,14 +359,52 @@ export interface PersistedLead {
   company: { name: string; domain: string | null } | null;
 }
 
+function parseJsonArray(value: string | null): string[] {
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Build scorer inputs from persisted rows. */
 export function inputsFromPersisted(lead: PersistedLead, opts?: { asOfDate?: string }): LeadQualificationInputs {
   const sourceUrl: string | null = lead.sourceUrls ? (JSON.parse(lead.sourceUrls)[0] ?? null) : null;
-  const source = assessSource(sourceUrl);
+  const source = assessSource(sourceUrl, { verifiedOfficialDomain: lead.verifiedOfficialDomain });
   const hasEmail = Boolean(lead.email || lead.contacts.some((c) => c.email));
   const hasPhone = Boolean(lead.phone || lead.contacts.some((c) => c.phone));
   const name = lead.company?.name ?? null;
   const deadline = normaliseDate(lead.windowEndEstimate).date;
+  const signals = toScoringSignals(lead.evidenceSignals);
+
+  const chain = lead.decisionChain;
+  const routeFacts: RouteFacts = {
+    type: lead.salesRouteType,
+    portalUrl: lead.officialPortalUrl ?? (source.role === "OFFICIAL" ? sourceUrl : null),
+    epcRoute: lead.epcRoute,
+    registrationPath:
+      lead.registrationPath ??
+      (lead.evidenceSignals.some((s) => s.signalType === "VENDOR_REGISTRATION") ? "Vendor registration route identified" : null),
+    enquiryRoute: lead.enquiryRoute ?? lead.company?.domain ?? null,
+    actionText: lead.nextAction,
+    actionOwner: lead.actionOwner,
+    actionChannel: lead.actionChannel ?? (lead.routeToMarket !== "UNKNOWN" ? lead.routeToMarket : null),
+    requiredDocuments: parseJsonArray(lead.actionRequiredDocuments),
+  };
+
+  const { route, action } = deriveRouteAndAction({
+    facts: routeFacts,
+    entityName: name,
+    chain,
+    hasEmail,
+    hasPhone,
+    // A stored due date wins; a lead written before this migration falls back to
+    // the window's end, which is what the fresh path derives too.
+    deadline: lead.actionDueDate ?? deadline,
+    actionIsEntitySpecific: lead.actionIsEntitySpecific,
+  });
 
   return {
     engineType: lead.engineType,
@@ -282,8 +414,8 @@ export function inputsFromPersisted(lead: PersistedLead, opts?: { asOfDate?: str
     opportunitySizeBand: lead.opportunitySizeBand,
     geography: lead.leadType === "EXPORT" ? lead.country : lead.state,
     asOfDate: opts?.asOfDate,
-    signals: toSignals(lead.evidenceSignals),
-    chain: lead.decisionChain,
+    signals,
+    chain,
     opportunities: lead.productOpportunities,
     historical: lead.historicalRequirements,
     accountProfile: lead.accountProfile,
@@ -292,36 +424,51 @@ export function inputsFromPersisted(lead: PersistedLead, opts?: { asOfDate?: str
 
     entity: {
       name,
-      role: inferEntityRole(null, lead.accountProfile?.accountType),
+      role: (lead.entityRole as EntityRole | null) ?? inferEntityRole(null, lead.accountProfile?.accountType),
       isNamedEntity: looksLikeNamedEntity(name, sourceUrl),
-      certainty: name ? 0.8 : 0.3,
+      certainty: lead.entityCertainty ?? (name ? 0.8 : 0.3),
     },
-    route: {
-      officialPortalUrl: source.role === "OFFICIAL" ? sourceUrl : null,
-      namedPerson: lead.decisionChain.find((m) => m.personName)?.personName ?? null,
-      verifiedContact: hasEmail || hasPhone,
-      epcOrContractorRoute: lead.decisionChain.find((m) => ["EPC", "MAIN_CONTRACTOR", "MEP_CONSULTANT"].includes(m.role))?.orgName ?? null,
-      enquiryRoute: lead.company?.domain ?? null,
-      registrationPath: lead.evidenceSignals.some((s) => s.signalType === "VENDOR_REGISTRATION") ? "Vendor registration route identified" : null,
-    },
-    action: {
-      text: lead.nextAction,
-      isEntitySpecific: isEntitySpecificAction(lead.nextAction, name),
-      owner: null,
-      channel: lead.routeToMarket !== "UNKNOWN" ? lead.routeToMarket : null,
-      dueDate: deadline,
-      requiredDocuments: [],
-    },
-    timing: { deadline, verifiedExtension: false, nextMilestone: lead.windowStartEstimate },
-    evidence: {
-      isProductListingOnly:
-        lead.evidenceSignals.length > 0 &&
-        lead.evidenceSignals.every((s) => ["DISTRIBUTOR_PRODUCT_LISTING", "COMPETITOR_BRAND_LISTING"].includes(s.signalType)),
-      isGenericProjectNews: lead.productOpportunities.length === 0 && lead.evidenceSignals.some((s) => s.signalType === "PROJECT_ANNOUNCEMENT"),
-      hasOfficialConfirmation: source.role === "OFFICIAL",
-      hasProductLevelEvidence: lead.productOpportunities.some((o) => o.confidence !== "LOW"),
-      hasQuantityEvidence: lead.productOpportunities.some((o) => Boolean(o.estQuantityText)),
-      isReconstructed: !sourceUrl,
-    },
+    route,
+    action,
+    timing: { deadline, verifiedExtension: lead.timingVerifiedExtension, nextMilestone: lead.windowStartEstimate },
+    evidence: deriveEvidenceFlags({
+      signals,
+      opportunities: lead.productOpportunities,
+      officialConfirmed: lead.hasOfficialConfirmation || source.role === "OFFICIAL",
+      isReconstructed: lead.isReconstructed ?? !sourceUrl,
+    }),
   };
 }
+
+// ----------------------------------------------------------------- persistence
+
+/**
+ * The DiscoveredLead columns that carry qualification inputs forward.
+ *
+ * Written by every path that scores a lead, so the next re-score reads back the
+ * values that produced the stored score rather than re-deriving a different set.
+ * This function is what makes `inputsFromPersisted` able to agree with
+ * `inputsFromAnalysis`.
+ */
+export function qualificationColumns(inputs: LeadQualificationInputs, extra?: { salesRouteType?: string | null; verifiedOfficialDomain?: boolean }) {
+  return {
+    entityRole: inputs.entity?.role ?? "UNKNOWN",
+    entityCertainty: inputs.entity?.certainty ?? null,
+    isReconstructed: inputs.evidence?.isReconstructed ?? null,
+    verifiedOfficialDomain: Boolean(extra?.verifiedOfficialDomain),
+    hasOfficialConfirmation: Boolean(inputs.evidence?.hasOfficialConfirmation),
+    salesRouteType: extra?.salesRouteType ?? null,
+    officialPortalUrl: inputs.route?.officialPortalUrl ?? null,
+    epcRoute: inputs.route?.epcOrContractorRoute ?? null,
+    registrationPath: inputs.route?.registrationPath ?? null,
+    enquiryRoute: inputs.route?.enquiryRoute ?? null,
+    actionOwner: inputs.action?.owner ?? null,
+    actionChannel: inputs.action?.channel ?? null,
+    actionDueDate: inputs.action?.dueDate ?? null,
+    actionRequiredDocuments: JSON.stringify(inputs.action?.requiredDocuments ?? []),
+    actionIsEntitySpecific: inputs.action?.isEntitySpecific ?? null,
+    timingVerifiedExtension: Boolean(inputs.timing?.verifiedExtension),
+  };
+}
+
+export type { SourceRole };

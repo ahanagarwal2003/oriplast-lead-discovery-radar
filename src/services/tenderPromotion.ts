@@ -18,6 +18,8 @@ import { assessSource } from "@/lib/constants";
 import { accountKeyColumns, findAccountMatch } from "./entityResolution";
 import { tenderSource } from "./tenderPortal";
 import { resolveGeography } from "@/lib/geography";
+import { toEvidenceCreateInput } from "./evidenceMapper";
+import { qualificationColumns, isEntitySpecificAction } from "./qualificationInputs";
 import type { LeadQualificationInputs, ScoringSignal } from "./leadScoring";
 
 export type PromoteResult =
@@ -151,7 +153,8 @@ export async function previewTenderScore(tenderId: string) {
   return scoreLead(tenderScoringInputs({ ...notice, sourceKey: notice.sourceKey }));
 }
 
-export async function promoteTenderToLead(tenderId: string): Promise<PromoteResult> {
+export async function promoteTenderToLead(tenderId: string, opts?: { accessedDate?: string }): Promise<PromoteResult> {
+  const accessedDate = opts?.accessedDate ?? new Date().toISOString().slice(0, 10);
   const notice = await prisma.tenderNotice.findUnique({ where: { id: tenderId } });
   if (!notice) return { ok: false, error: "Tender not found." };
   if (notice.leadId) return { ok: false, error: "This tender has already been promoted to a lead." };
@@ -175,18 +178,22 @@ export async function promoteTenderToLead(tenderId: string): Promise<PromoteResu
   });
 
   // Score with the constructed route in place, so actionability reflects the
-  // real bid path rather than an empty placeholder.
-  const finalScore = scoreLead({
+  // real bid path rather than an empty placeholder. The action is judged by the
+  // same entity-specificity test every other path uses: a route type is not by
+  // itself proof that the generated instruction says anything concrete.
+  const scoredInputs: LeadQualificationInputs = {
     ...inputs,
     action: {
       text: route.action,
-      isEntitySpecific: route.type !== "NONE",
+      isEntitySpecific: route.type !== "NONE" && isEntitySpecificAction(route.action, notice.authority ?? notice.title),
       owner: null,
       channel: route.type,
       dueDate: notice.closingDate,
       requiredDocuments: route.requiredDocuments,
     },
-  });
+    route: { ...inputs.route, officialPortalUrl: route.portalUrl ?? inputs.route?.officialPortalUrl ?? null },
+  };
+  const finalScore = scoreLead(scoredInputs);
 
   const geo = resolveGeography({ country: notice.country, state: notice.state });
   const authority = notice.authority ?? notice.title.slice(0, 120);
@@ -247,40 +254,53 @@ export async function promoteTenderToLead(tenderId: string): Promise<PromoteResu
       tierAReason: finalScore.tierAReason,
       upliftEvidence: JSON.stringify(finalScore.upliftEvidence),
       scorePolicyVersion: finalScore.policyVersion,
+      // The route and evidence facts this score was computed from, stored as
+      // columns so a re-score rebuilds the same inputs instead of re-deriving a
+      // weaker set from `nextAction` alone.
+      ...qualificationColumns(scoredInputs, { salesRouteType: route.type }),
       rawData: JSON.stringify({ tenderId: notice.id, sourceKey: notice.sourceKey, acquisition: notice.acquisition, route }),
     },
   });
 
-  // Persist the tender as claim-level evidence, not just a score input.
+  // Persist the tender as claim-level evidence, not just a score input, through
+  // the same mapper every other writer uses. Hand-writing the columns here is
+  // how `accessedDate`, `contentHash` and `syndicationGroup` used to go missing
+  // on this path while being present on others.
   const signal = inputs.signals[0];
   await prisma.evidenceSignal.create({
-    data: {
-      leadId: lead.id,
-      signalType: "PROCUREMENT_NOTICE",
-      title: notice.referenceRaw ? `Tender ${notice.referenceRaw}` : "Tender notice",
-      description: notice.title.slice(0, 1000),
-      sourceUrl: notice.url,
-      sourceDomain: notice.url ? new URL(notice.url).hostname.replace(/^www\./, "") : null,
-      sourceDate: notice.publishedDate,
-      sourceTier: signal.sourceTier,
-      sourceRole: signal.sourceRole ?? "UNKNOWN",
-      reliabilityScore: signal.sourceTier === 1 ? 90 : 45,
-      whatItProves: "An official body has invited bids for this scope, with a stated closing date.",
-      productRelevance: inputs.opportunities.length ? "HIGH" : "NONE",
-      stageRelevance: "HIGH",
-      timingRelevance: notice.closingDate ? "HIGH" : "NONE",
-      companyRelevance: notice.authority ? "HIGH" : "LOW",
-      confidence: signal.confidence,
-      independentSignalGroup: signal.independentSignalGroup,
-      factOrInference: "FACT",
-      claimText: signal.claimText,
-      eventDate: notice.closingDate,
-      publishedDate: notice.publishedDate,
-      dateCertainty: signal.dateCertainty ?? "UNKNOWN",
-      canonicalUrl: notice.url,
-      extractedBy: "MANUAL",
-      status: "ACTIVE",
-    },
+    data: toEvidenceCreateInput(
+      lead.id,
+      {
+        signalType: "PROCUREMENT_NOTICE",
+        title: notice.referenceRaw ? `Tender ${notice.referenceRaw}` : "Tender notice",
+        description: notice.title.slice(0, 1000),
+        sourceDateText: notice.publishedDate,
+        whatItProves: "An official body has invited bids for this scope, with a stated closing date.",
+        productRelevance: inputs.opportunities.length ? "HIGH" : "NONE",
+        stageRelevance: "HIGH",
+        timingRelevance: notice.closingDate ? "HIGH" : "NONE",
+        companyRelevance: notice.authority ? "HIGH" : "LOW",
+        confidence: signal.confidence,
+        independentGroupKey: signal.independentSignalGroup,
+        factOrInference: "FACT",
+        claimText: signal.claimText,
+        // The closing date IS the event date: it is when the opportunity ends.
+        eventDate: notice.closingDate,
+        publishedDate: notice.publishedDate,
+        dateCertainty: signal.dateCertainty ?? "UNKNOWN",
+        // Mirrors of one notice across portals share the reference, so the same
+        // tender synced from two sources counts once.
+        syndicationGroup: `event:${notice.referenceKey}`,
+      },
+      {
+        sourceUrl: notice.url,
+        canonicalUrl: notice.url,
+        sourceTier: signal.sourceTier,
+        sourceRole: signal.sourceRole ?? "UNKNOWN",
+        accessedDate,
+        extractedBy: "MANUAL",
+      }
+    ),
   });
 
   const products: string[] = notice.productMatch ? JSON.parse(notice.productMatch) : [];

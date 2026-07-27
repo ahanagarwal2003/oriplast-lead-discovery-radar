@@ -15,9 +15,19 @@ import { apolloFindPeople } from "./apollo";
 import { nimbleEnrich } from "./nimble";
 import { scoreLeadV2, bandForScore, enrichmentPriorityFor, countIndependentGroups, type EngineScoreInputs } from "./scoring";
 import { scoreLead, type LeadScoreResult } from "./leadScoring";
-import { inputsFromAnalysis, inputsFromPersisted } from "./qualificationInputs";
+import { inputsFromAnalysis, inputsFromPersisted, qualificationColumns, normaliseDate } from "./qualificationInputs";
 import { bandForClass } from "@/lib/scoringPolicy";
-import { analyzeWithRules, analyzeLeadSource, applyAnalysis, prequalifyResultLLM, reviewLeadAnalysis, type LeadAnalysis, type AnalysisInput } from "./llmInference";
+import { buildFingerprint, opportunityKeyFor } from "./opportunityFingerprint";
+import {
+  analyzeWithRules,
+  analyzeLeadSource,
+  applyAnalysis,
+  prequalifyResultLLM,
+  reviewLeadAnalysis,
+  compareEventIdentity,
+  type LeadAnalysis,
+  type AnalysisInput,
+} from "./llmInference";
 import { verifyLead, prequalifyResult } from "./verification";
 import { findDuplicates, highestRisk, normalizeDomain } from "./deduplication";
 import { findAccountDuplicate } from "./directoryImport";
@@ -435,6 +445,11 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
   const email = pageContacts.emails[0] ?? null;
   const phone = pageContacts.phones[0] ?? null;
 
+  // One access date for the whole conversion, recorded on every evidence row.
+  // It says when the page was read — never that the event it describes is
+  // current, which is what `eventDate` and `publishedDate` are for.
+  const accessedDate = new Date().toISOString().slice(0, 10);
+
   // Stage 3.5 — analysis (LLM when gated in, rules fallback otherwise)
   const analysisInput: AnalysisInput = {
     engineType,
@@ -528,6 +543,19 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
     provisional.uncappedPriority >= 45 &&
     reviewedAnalysis.productOpportunities.length > 0;
 
+  // The identity of the procurement event itself, as distinct from the company.
+  // Without it Stage B can only ask "is there an official page about this
+  // authority?", which is not the question — and answering it was what let an
+  // unrelated NIT lift the aggregator cap.
+  const eventFingerprint = buildFingerprint({
+    issuer: companyName,
+    title: raw.title,
+    text: fullText,
+    geography: geoGuess,
+    products: reviewedAnalysis.productOpportunities.map((o) => o.productCategory),
+    closingDate: normaliseDate(reviewedAnalysis.procurementWindow.endEstimate).date,
+  });
+
   const verification2 = worthVerifying
     ? await verifyCandidate({
         campaignId: campaign.id,
@@ -535,8 +563,23 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
         entityName: companyName,
         leadType: campaign.leadType,
         discoveryUrl: raw.url,
+        fingerprint: eventFingerprint,
+        accessedDate,
+        compareEvents: compareEventIdentity,
       })
-    : { ran: false, skippedReason: `Provisional priority ${provisional.uncappedPriority} — not worth verification credits.`, findings: [], officialSource: null, hasOfficialConfirmation: false, verifiedDomain: null, independentDomains: [], queriesRun: 0, notes: [] };
+    : {
+        ran: false,
+        skippedReason: `Provisional priority ${provisional.uncappedPriority} — not worth verification credits.`,
+        findings: [],
+        officialSource: null,
+        hasOfficialConfirmation: false,
+        recoveredEvidence: [],
+        matchAudit: [],
+        verifiedDomain: null,
+        independentDomains: [],
+        queriesRun: 0,
+        notes: [],
+      };
 
   // ---- Stage C: sales-route construction.
   const isTender = reviewedAnalysis.evidenceSignals.some((s) => ["PROCUREMENT_NOTICE", "VENDOR_REGISTRATION"].includes(s.signalType));
@@ -555,47 +598,41 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
   // Re-score with what Stage B and Stage C established. Official-source recovery
   // and a constructed route both change the answer, so the score must reflect
   // them rather than the discovery snapshot.
-  const v3 = scoreLead({
-    ...inputsFromAnalysis(reviewedAnalysis, {
-      engineType,
-      leadType: campaign.leadType,
-      geography: geoGuess,
-      url: raw.url,
-      companyName,
-      hasEmail: Boolean(email),
-      hasPhone: Boolean(phone),
-      duplicateConfidence: duplicateRisk,
-      pageText: fullText,
-      verifiedOfficialDomain: Boolean(verification2.verifiedDomain),
-    }),
-    route: {
-      officialPortalUrl: salesRoute.portalUrl,
-      namedPerson: reviewedAnalysis.decisionChain.find((m) => m.personName)?.personName ?? null,
-      verifiedContact: Boolean(email || phone),
-      epcOrContractorRoute: salesRoute.type === "VIA_SUCCESSFUL_BIDDER" ? salesRoute.approachEntity : null,
-      enquiryRoute: reviewedAnalysis.companyProfile.likelyDomain,
+  //
+  // Everything Stage B/C found is passed INTO the builder rather than spliced on
+  // afterwards. The old `{...inputsFromAnalysis(...), route: {...}, action:
+  // {...}}` shape was a divergence the re-score path could never reproduce: it
+  // set `isEntitySpecific` from the route type, passed a raw un-normalised due
+  // date, and overrode three route fields — none of which were persisted, so a
+  // reload rebuilt all of them differently.
+  const qualificationInputs = inputsFromAnalysis(reviewedAnalysis, {
+    engineType,
+    leadType: campaign.leadType,
+    geography: geoGuess,
+    url: raw.url,
+    companyName,
+    hasEmail: Boolean(email),
+    hasPhone: Boolean(phone),
+    duplicateConfidence: duplicateRisk,
+    pageText: fullText,
+    verifiedOfficialDomain: Boolean(verification2.verifiedDomain),
+    officialMatchAccepted: verification2.hasOfficialConfirmation,
+    extraEvidence: verification2.recoveredEvidence,
+    accessedDate: accessedDate,
+    extractedBy: llmStatus === "ANALYZED" ? "LLM" : "RULES",
+    salesRoute: {
+      type: salesRoute.type,
+      portalUrl: salesRoute.portalUrl,
+      epcRoute: salesRoute.type === "VIA_SUCCESSFUL_BIDDER" ? salesRoute.approachEntity : null,
       registrationPath: salesRoute.type === "VENDOR_REGISTRATION" ? salesRoute.action : null,
-    },
-    action: {
-      text: salesRoute.action,
-      isEntitySpecific: salesRoute.type !== "NONE",
-      owner: null,
-      channel: salesRoute.type,
-      dueDate: reviewedAnalysis.procurementWindow.endEstimate,
+      enquiryRoute: reviewedAnalysis.companyProfile.likelyDomain,
+      actionText: salesRoute.action,
+      actionOwner: null,
+      actionChannel: salesRoute.type,
       requiredDocuments: salesRoute.requiredDocuments,
     },
-    evidence: {
-      ...inputsFromAnalysis(reviewedAnalysis, {
-        engineType,
-        leadType: campaign.leadType,
-        url: raw.url,
-        companyName,
-        hasEmail: Boolean(email),
-        hasPhone: Boolean(phone),
-      }).evidence,
-      hasOfficialConfirmation: verification2.hasOfficialConfirmation,
-    },
   });
+  const v3 = scoreLead(qualificationInputs);
 
   // Apply the review verdicts on top: DEMOTE caps the band below Hot; REJECT
   // forces the lead to REJECTED (like a verification reject).
@@ -727,6 +764,14 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
       score: v3.overallPriority,
       priorityBand: band,
       ...v3LeadColumns(v3),
+      // Everything Stage B/C established, stored rather than left in rawData.
+      // A re-score reads these back, which is what makes it reproduce this
+      // score instead of rebuilding a different set of inputs.
+      ...qualificationColumns(qualificationInputs, {
+        salesRouteType: salesRoute.type,
+        verifiedOfficialDomain: Boolean(verification2.verifiedDomain),
+      }),
+      opportunityKey: opportunityKeyFor(eventFingerprint),
       duplicateConfidence: duplicateRisk,
       rawData: JSON.stringify({
         rawResultId,
@@ -747,6 +792,7 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
           findings: verification2.findings.map((f) => ({ query: f.query, url: f.url, role: f.role, tier: f.tier })),
         },
         stageC: salesRoute,
+        officialMatches: verification2.matchAudit,
       }),
       nextAction:
         verification.verdict === "REJECT"
@@ -758,8 +804,34 @@ export async function convertToLead(rawResultId: string, overrides?: { companyNa
     },
   });
 
-  // Persist the analysis document as typed rows + lead columns.
-  await applyAnalysis(lead.id, reviewedAnalysis, llmStatus === "ANALYZED" ? "LLM" : "RULES");
+  // Persist the analysis document as typed rows + lead columns. The Stage B
+  // context travels with it so the rows written are the rows that were scored —
+  // including any official source Stage B matched, which becomes a real evidence
+  // signal here rather than a boolean that lifted a cap and vanished.
+  await applyAnalysis(lead.id, reviewedAnalysis, llmStatus === "ANALYZED" ? "LLM" : "RULES", {
+    verifiedOfficialDomain: Boolean(verification2.verifiedDomain),
+    accessedDate,
+    extraEvidence: verification2.recoveredEvidence,
+  });
+
+  // Every official candidate considered, accepted or not. A rejection is a
+  // finding: "checked and it was a different NIT" is not the same state as
+  // "never checked", and CAP_AGGREGATOR_UNVERIFIED cannot tell them apart.
+  for (const audit of verification2.matchAudit) {
+    await prisma.officialSourceMatch.create({
+      data: {
+        leadId: lead.id,
+        candidateUrl: audit.candidateUrl,
+        candidateTitle: audit.candidateTitle.slice(0, 300),
+        accepted: audit.accepted,
+        method: audit.method,
+        confidence: audit.confidence,
+        matchedFields: JSON.stringify(audit.matchedFields),
+        conflicts: JSON.stringify(audit.conflicts),
+        reason: audit.reason.slice(0, 1000),
+      },
+    });
+  }
 
   await prisma.leadScore.create({
     data: {
@@ -892,10 +964,11 @@ export async function rescoreLead(leadId: string) {
   const score = scoreLeadV2(inputs);
   const banding = bandForScore(score.total, inputs);
 
-  // Same v3 model as first conversion, fed from the persisted rows. Both paths
-  // share inputsFrom* derivation so a re-score cannot move a lead without new
-  // evidence.
-  const v3 = scoreLead(inputsFromPersisted(lead));
+  // Same model as first conversion, fed from the persisted rows. Both paths
+  // share the inputsFrom* derivations so a re-score cannot move a lead without
+  // new evidence.
+  const persistedInputs = inputsFromPersisted(lead);
+  const v3 = scoreLead(persistedInputs);
   const v3Band = bandForClass(v3.leadClass);
 
   const enrich = enrichmentPriorityFor({
@@ -915,6 +988,14 @@ export async function rescoreLead(leadId: string) {
         score: v3.overallPriority,
         priorityBand: v3Band,
         ...v3LeadColumns(v3),
+        // Re-write the qualification columns from the inputs that produced this
+        // score. Idempotent for a lead converted under v4; for one written
+        // before the migration it backfills the columns from the same
+        // derivations, so its NEXT re-score is stable too.
+        ...qualificationColumns(persistedInputs, {
+          salesRouteType: lead.salesRouteType,
+          verifiedOfficialDomain: lead.verifiedOfficialDomain,
+        }),
         enrichmentPriority: enrich.priority,
         enrichmentReason: enrich.reason,
       },

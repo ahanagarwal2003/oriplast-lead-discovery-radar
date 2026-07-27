@@ -326,6 +326,30 @@ export function mockFinalAudit(analysis: {
   return { decision: "DEMOTE", reason: "Timing or product fit not clearly established (mock)." };
 }
 
+/**
+ * Mock event-identity comparison.
+ *
+ * Deliberately conservative in the same direction as the real prompt: it says
+ * "same event" only when the two records share a reference number that the
+ * deterministic matcher could not compare (one side had it in prose), and
+ * otherwise declines. A mock that cheerfully matched everything would make the
+ * offline tests prove the opposite of what they claim.
+ */
+export function mockEventMatch(userContent: string): Record<string, unknown> {
+  const sections = userContent.split("## Record B");
+  const a = (sections[0] ?? "").toLowerCase();
+  const b = (sections[1] ?? "").toLowerCase();
+  const refOf = (text: string) => text.match(/reference:\s*(.+)/)?.[1]?.trim() ?? "";
+  const refA = refOf(a);
+  const refB = refOf(b);
+  const stated = (r: string) => r && !r.startsWith("(");
+
+  if (stated(refA) && stated(refB) && refA === refB) {
+    return { sameEvent: true, confidence: 0.8, reason: "Both records cite the same reference (mock)." };
+  }
+  return { sameEvent: false, confidence: 0.5, reason: "No shared identifier established (mock)." };
+}
+
 // Mock LLM analyses in the raw LEAD_ANALYSIS_SCHEMA shape (validated by
 // validateAnalysis like a real response). Keyword-sniffed from the input text
 // so the existing Tavily/Firecrawl fixtures flow into sensible full analyses.

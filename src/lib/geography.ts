@@ -228,3 +228,27 @@ export function canonicalCountry(value: string | null | undefined): string | nul
 export function canonicalIndianState(value: string | null | undefined): string | null {
   return value ? lookupState(value) : null;
 }
+
+/**
+ * Find an Indian state named anywhere in free text.
+ *
+ * `canonicalIndianState` matches a whole field; this scans prose, which is what
+ * a search-result snippet is. Only unambiguous names are scanned: the short
+ * aliases ("wb", "mp", "ap", "up") are excluded because they collide with
+ * ordinary words and unit abbreviations, and a wrong state is worse than none —
+ * it turns "no geography evidence" into a false conflict when two records are
+ * compared.
+ */
+export function findIndianStateInText(text: string | null | undefined): string | null {
+  const haystack = (text ?? "").toLowerCase();
+  if (!haystack) return null;
+  let best: { name: string; length: number } | null = null;
+  for (const [alias, canonical] of Object.entries(INDIAN_STATES)) {
+    if (alias.length < 4) continue;
+    if (!new RegExp(`\\b${alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(haystack)) continue;
+    // Longest alias wins: "Andhra Pradesh" must not lose to a bare "Pradesh"
+    // substring of another state's name.
+    if (!best || alias.length > best.length) best = { name: canonical, length: alias.length };
+  }
+  return best?.name ?? null;
+}

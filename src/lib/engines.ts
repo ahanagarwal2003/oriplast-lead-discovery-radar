@@ -27,7 +27,10 @@ export interface EngineScoreInputs {
   geography?: string | null;
   signals: { signalType: string; sourceTier: number; confidence: number; independentSignalGroup: string | null; status: string; factOrInference?: string }[];
   chain: { role: string; personName: string | null; orgName: string | null; influence: string; identified: boolean }[];
-  opportunities: { productCategory: string; confidence: string; estValueBand: string; competitorBrand?: string | null }[];
+  // `estQuantityText` is what separates "a pipe package exists" from "40 km of
+  // 250mm PN10" — it drives the quantity-evidence sub-score, so it travels with
+  // the opportunity rather than being re-derived per caller.
+  opportunities: { productCategory: string; confidence: string; estValueBand: string; competitorBrand?: string | null; estQuantityText?: string | null }[];
   historical: { isRecurring: boolean; productCategory: string | null }[];
   accountProfile?: { accountType: string; repeatPotential: string; demandFrequency: string } | null;
   contacts: { hasEmail: boolean; hasPhone: boolean };

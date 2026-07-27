@@ -274,24 +274,54 @@ model DiscoveredLead {
   /// Normalised tender/NIT/project reference. Two records citing the same
   /// reference are the same procurement event, however differently titled.
   opportunityKey         String?
-  leadClass              String   @default("RESEARCH_ONLY") // LeadClass
-  accountFitScore        Int      @default(0)
-  opportunityIntentScore Int      @default(0)
-  actionabilityScore     Int      @default(0)
-  evidenceConfidence     Float    @default(0)
-  overallPriority        Int      @default(0)
+  leadClass              String  @default("RESEARCH_ONLY") // LeadClass
+  accountFitScore        Int     @default(0)
+  opportunityIntentScore Int     @default(0)
+  actionabilityScore     Int     @default(0)
+  evidenceConfidence     Float   @default(0)
+  overallPriority        Int     @default(0)
   gateResults            String? // JSON GateResult[]: code, passed, detail
   capsApplied            String? // JSON AppliedCap[]: code, maxScore, detail
   penaltiesApplied       String? // JSON AppliedPenalty[]
   missingFields          String? // JSON string[]
   tierAReason            String? // why this is, or is not, Tier A
   upliftEvidence         String? // JSON string[]: what would raise the score
-  scorePolicyVersion     String   @default("v2")
-  nextAction             String?
-  suggestedCatalogues    String? // JSON list
-  rawData                String? // JSON blob for audit
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
+  scorePolicyVersion     String  @default("v2")
+
+  // --- v4 qualification inputs. Everything Stage B (verification) and Stage C
+  // (route construction) establish used to live only inside the `rawData` JSON
+  // blob, so a re-score read none of it and quietly disagreed with the score
+  // that was persisted seconds earlier. These columns are what make
+  // `convert -> persist -> reload -> rescore` return the same answer.
+  //
+  // Nullable on purpose: null means "never established", which scores
+  // differently from a recorded negative. Only `entityRole`/`entityCertainty`
+  // fall back to derivation when null, for rows written before this migration.
+  entityRole              String?
+  entityCertainty         Float?
+  isReconstructed         Boolean?
+  /// Stage B confirmed this domain really belongs to the named entity.
+  verifiedOfficialDomain  Boolean  @default(false)
+  /// An official source was MATCHED to this event — not merely found in search
+  /// results. Only this lifts CAP_AGGREGATOR_UNVERIFIED.
+  hasOfficialConfirmation Boolean  @default(false)
+  salesRouteType          String?
+  officialPortalUrl       String?
+  epcRoute                String?
+  registrationPath        String?
+  enquiryRoute            String?
+  actionOwner             String?
+  actionChannel           String?
+  actionDueDate           String?
+  actionRequiredDocuments String? // JSON string[]
+  actionIsEntitySpecific  Boolean?
+  timingVerifiedExtension Boolean  @default(false)
+
+  nextAction          String?
+  suggestedCatalogues String? // JSON list
+  rawData             String? // JSON blob for audit
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   contacts               Contact[]
   scores                 LeadScore[]
@@ -311,6 +341,7 @@ model DiscoveredLead {
   accountProfile         AccountDemandProfile?
   pilotOpportunities     PilotOpportunity[]
   outcomes               LeadOutcome[]
+  officialMatches        OfficialSourceMatch[]
 
   @@index([opportunityKey])
   @@index([leadClass])
@@ -1346,4 +1377,33 @@ model TenderSyncRun {
   finishedAt  DateTime?
 
   @@index([sourceKey])
+}
+
+/// One official-source candidate considered during Stage B recovery.
+///
+/// Rejections are kept, not just acceptances. "We searched, found the PHED
+/// tenders page, and it was a different NIT" is a finding a reviewer needs —
+/// without it, an unverified lead is indistinguishable from an unchecked one,
+/// which is exactly the ambiguity CAP_AGGREGATOR_UNVERIFIED was firing into.
+model OfficialSourceMatch {
+  id               String         @id @default(cuid())
+  leadId           String
+  lead             DiscoveredLead @relation(fields: [leadId], references: [id])
+  /// Set only when the match was accepted and became evidence.
+  evidenceSignalId String?
+  candidateUrl     String
+  candidateTitle   String?
+  accepted         Boolean        @default(false)
+  /// REFERENCE | ATTRIBUTES | SEMANTIC | CONFLICT | INSUFFICIENT
+  method           String
+  confidence       Float          @default(0)
+  /// JSON string[] — which attributes agreed.
+  matchedFields    String?
+  /// JSON string[] — which attributes disagreed. Any entry here is disqualifying.
+  conflicts        String?
+  reason           String
+  createdAt        DateTime       @default(now())
+
+  @@index([leadId])
+  @@index([accepted])
 }

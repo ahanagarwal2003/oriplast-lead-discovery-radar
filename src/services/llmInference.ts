@@ -24,7 +24,6 @@ import {
   CATALOGUE_BY_PRODUCT,
   STAGE_KEYWORD_RULES,
   STAGE_TO_WINDOW,
-  sourceTierForUrl,
   type LeadEngineType,
   type ProjectStage,
   type ProcurementWindow,
@@ -43,11 +42,15 @@ import {
   TRIANGULATION_ACTION,
   EXPORT_REVIEW_ACTION,
   FINAL_AUDIT_ACTION,
+  EVENT_MATCH_ACTION,
   AUX_LLM_ACTIONS,
 } from "./creditControl";
 import { matchProducts } from "./productMatching";
 import { normalizeDomain } from "./deduplication";
-import { mockPrequalify, mockQueryVariants, mockTriangulation, mockExportReview, mockFinalAudit } from "./mocks";
+import { toEvidenceCreateInput, PRESERVED_EVIDENCE_ORIGINS, type AssertedEvidence, type EvidenceSourceContext } from "./evidenceMapper";
+import type { OpportunityFingerprint } from "./opportunityFingerprint";
+import type { SemanticEventVerdict } from "./officialSourceMatch";
+import { mockPrequalify, mockQueryVariants, mockTriangulation, mockExportReview, mockFinalAudit, mockEventMatch } from "./mocks";
 
 // ------------------------------------------------------------------- Types
 
@@ -723,6 +726,78 @@ export function validatePrequal(raw: unknown): PrequalVerdict {
   };
 }
 
+// ------------------------------------------------- Event-identity comparison
+
+const EVENT_MATCH_SYSTEM = `You compare two records of a possible PROCUREMENT EVENT (a tender, RFQ, package or award) and decide whether they describe the SAME event.
+
+You are not judging quality, relevance or whether the event is a good lead. Only identity.
+
+Rules:
+- The same event means the same procurement action by the same buyer for the same scope. A different package, a different year's tender by the same department, or a different district's scheme is a DIFFERENT event.
+- Two records may use completely different wording for one event. Wording alone proves nothing either way.
+- A shared authority name is NOT sufficient: one department floats dozens of unrelated tenders.
+- If the records disagree on reference number, buyer, location or dates, they are different events.
+- When the evidence does not settle it, answer sameEvent=false. A missed match costs a search; a wrong match attaches the wrong tender to a lead.
+- confidence is 0-1: how certain you are of the answer you gave.`;
+
+const EVENT_MATCH_SCHEMA = obj({ sameEvent: bool, confidence: num01, reason: str });
+
+function describeEvent(label: string, fp: {
+  issuer: string | null; title: string | null; referenceRaw: string | null;
+  geography: string | null; products: string[]; publishedDate: string | null;
+  closingDate: string | null; valueText: string | null;
+}): string {
+  return [
+    `## ${label}`,
+    `Issuer/buyer: ${fp.issuer ?? "(unknown)"}`,
+    `Title: ${fp.title ?? "(unknown)"}`,
+    `Reference: ${fp.referenceRaw ?? "(none stated)"}`,
+    `Location: ${fp.geography ?? "(unknown)"}`,
+    `Products/materials: ${fp.products.join(", ") || "(unknown)"}`,
+    `Published: ${fp.publishedDate ?? "(unknown)"}`,
+    `Closing/deadline: ${fp.closingDate ?? "(unknown)"}`,
+    `Value: ${fp.valueText ?? "(unknown)"}`,
+  ].join("\n");
+}
+
+/**
+ * Ask Claude whether two records describe the same procurement event.
+ *
+ * Used only as a tie-break: the deterministic matcher decides on its own
+ * whenever a reference number or two agreeing attributes are available, and a
+ * CONFLICT is never sent here. Returns null when disabled, unconfigured, over
+ * budget or malformed — which leaves the candidate unmatched, the safe answer.
+ */
+export async function compareEventIdentity(
+  event: OpportunityFingerprint,
+  candidate: OpportunityFingerprint
+): Promise<SemanticEventVerdict | null> {
+  if (!(await getSettingBool("llmLeadReviewEnabled"))) return null;
+  if (!isConfigured("LLM")) return null;
+  const budget = await checkLeadReviewLimit();
+  if (!budget.allowed) return null;
+
+  const userContent = [describeEvent("Record A (the lead)", event), "", describeEvent("Record B (official candidate)", candidate)].join("\n");
+  const result = await llmAnalyzeStructured({
+    systemPrompt: EVENT_MATCH_SYSTEM,
+    userContent,
+    schema: EVENT_MATCH_SCHEMA as unknown as Record<string, unknown>,
+    action: EVENT_MATCH_ACTION,
+    requestSummary: `event match | ${(event.title ?? "").slice(0, 60)} vs ${(candidate.title ?? "").slice(0, 60)}`,
+    maxTokens: 384,
+    mock: () => mockEventMatch(userContent),
+  });
+  if (!result.ok) return null;
+
+  const r = (result.data ?? {}) as Record<string, unknown>;
+  const confidence = typeof r.confidence === "number" && Number.isFinite(r.confidence) ? Math.max(0, Math.min(1, r.confidence)) : 0;
+  return {
+    sameEvent: r.sameEvent === true,
+    confidence,
+    reason: optStr(r.reason, 400) ?? "",
+  };
+}
+
 export type PrequalOutcome =
   | { verdict: PrequalVerdict; status: "LLM" }
   | { verdict: null; status: "DISABLED" | "SKIPPED" | "FAILED"; reason: string };
@@ -1096,48 +1171,65 @@ export async function recomputeEvidenceSummary(leadId: string) {
   });
 }
 
+/** Extra context an analysis needs so the rows it writes match the rows that
+ *  were scored. Omitting it is safe — the defaults reproduce what the scorer
+ *  derives for a lead with no Stage B findings. */
+export interface ApplyAnalysisOptions {
+  /** Stage B confirmed the discovery domain belongs to the named entity. */
+  verifiedOfficialDomain?: boolean;
+  /** ISO date the source was fetched. Explicit so a re-run reproduces the row. */
+  accessedDate?: string;
+  /** Evidence recovered outside the analysis document — a matched official
+   *  source arrives here as a real signal rather than a boolean. */
+  extraEvidence?: { evidence: AssertedEvidence; source: EvidenceSourceContext }[];
+}
+
 // Persist a LeadAnalysis onto an existing lead. Idempotent: prior LLM/RULES
 // rows are replaced; MANUAL rows are always kept.
-export async function applyAnalysis(leadId: string, analysis: LeadAnalysis, source: "LLM" | "RULES") {
+//
+// Evidence goes through `evidenceMapper` and nowhere else. Writing the columns
+// by hand here is what dropped claimText, eventDate, dateCertainty, sourceRole
+// and six others on every conversion, so a reload scored different evidence
+// from the one the reviewer was shown.
+export async function applyAnalysis(
+  leadId: string,
+  analysis: LeadAnalysis,
+  source: "LLM" | "RULES",
+  opts?: ApplyAnalysisOptions
+) {
   const lead = await prisma.discoveredLead.findUniqueOrThrow({
     where: { id: leadId },
     include: { rawResult: true },
   });
   const sourceUrl = lead.rawResult?.url ?? (lead.sourceUrls ? (JSON.parse(lead.sourceUrls)[0] as string) : null);
-  const sourceDomain = sourceUrl ? normalizeDomain(sourceUrl) : null;
-  const tierInfo = sourceTierForUrl(sourceUrl);
 
+  const evidenceContext: EvidenceSourceContext = {
+    sourceUrl,
+    verifiedOfficialDomain: opts?.verifiedOfficialDomain ?? lead.verifiedOfficialDomain,
+    accessedDate: opts?.accessedDate ?? new Date().toISOString().slice(0, 10),
+    extractedBy: source,
+  };
+
+  const evidenceRows = [
+    ...analysis.evidenceSignals.map((s) => toEvidenceCreateInput(leadId, s, evidenceContext)),
+    ...(opts?.extraEvidence ?? []).map((e) => toEvidenceCreateInput(leadId, e.evidence, e.source)),
+  ];
+
+  // Re-analysis rebuilds what the extractor can rebuild. It must not delete a
+  // human's correction, nor a source Stage B went out and found: re-reading the
+  // discovery page cannot rediscover an official notice that page never linked
+  // to, so deleting RECOVERED rows here would silently undo verification.
+  const rebuildable = { leadId, extractedBy: { notIn: PRESERVED_EVIDENCE_ORIGINS } };
   const nonManual = { leadId, extractedBy: { not: "MANUAL" } };
   await prisma.$transaction([
-    prisma.evidenceSignal.deleteMany({ where: nonManual }),
+    prisma.evidenceSignal.deleteMany({ where: rebuildable }),
     prisma.decisionChainMember.deleteMany({ where: nonManual }),
     prisma.productOpportunity.deleteMany({ where: nonManual }),
     prisma.historicalRequirement.deleteMany({ where: nonManual }),
     prisma.triggerEvent.deleteMany({ where: { leadId } }),
   ]);
 
-  await prisma.evidenceSignal.createMany({
-    data: analysis.evidenceSignals.map((s) => ({
-      leadId,
-      signalType: s.signalType,
-      title: s.title,
-      description: s.description,
-      sourceUrl,
-      sourceDomain,
-      sourceDate: s.sourceDateText,
-      sourceTier: tierInfo.tier,
-      reliabilityScore: Math.round(tierInfo.baseReliability * (0.5 + s.confidence / 2)),
-      whatItProves: s.whatItProves,
-      productRelevance: s.productRelevance,
-      stageRelevance: s.stageRelevance,
-      timingRelevance: s.timingRelevance,
-      companyRelevance: s.companyRelevance,
-      confidence: s.confidence,
-      independentSignalGroup: s.independentGroupKey ?? sourceDomain,
-      factOrInference: s.factOrInference,
-      extractedBy: source,
-    })),
-  });
+  await prisma.evidenceSignal.createMany({ data: evidenceRows });
 
   await prisma.decisionChainMember.createMany({
     data: analysis.decisionChain.map((m) => ({

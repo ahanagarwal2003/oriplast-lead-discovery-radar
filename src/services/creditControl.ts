@@ -109,7 +109,11 @@ export const QUERY_GEN_ACTION = "generate_query_variants";
 export const TRIANGULATION_ACTION = "review_triangulation";
 export const EXPORT_REVIEW_ACTION = "review_export_distributor";
 export const FINAL_AUDIT_ACTION = "review_final_audit";
-export const LEAD_REVIEW_ACTIONS = [TRIANGULATION_ACTION, EXPORT_REVIEW_ACTION, FINAL_AUDIT_ACTION];
+/// Semantic tie-break during official-source recovery: are these two records
+/// describing the same procurement event? Shares the lead-review budget because
+/// it runs at the same point in the funnel and on the same small candidate set.
+export const EVENT_MATCH_ACTION = "match_event_identity";
+export const LEAD_REVIEW_ACTIONS = [TRIANGULATION_ACTION, EXPORT_REVIEW_ACTION, FINAL_AUDIT_ACTION, EVENT_MATCH_ACTION];
 export const AUX_LLM_ACTIONS = [PREQUAL_ACTION, QUERY_GEN_ACTION, ...LEAD_REVIEW_ACTIONS];
 
 async function checkAuxLlmLimit(actions: string[], settingKey: string, label: string): Promise<GateResult> {

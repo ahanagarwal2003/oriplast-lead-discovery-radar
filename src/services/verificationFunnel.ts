@@ -16,6 +16,11 @@ import { assessSource, registrableDomain, type SourceRole } from "@/lib/constant
 import { verificationQueriesFor, signalPack } from "@/lib/signalPacks";
 import { tavilySearch } from "./tavily";
 import { checkCampaignBudget } from "./creditControl";
+import { matchProducts } from "./productMatching";
+import { findIndianStateInText } from "@/lib/geography";
+import { buildFingerprint, type OpportunityFingerprint } from "./opportunityFingerprint";
+import { matchOfficialCandidate, refineMatchSemantically, type OfficialMatchResult, type SemanticEventVerdict } from "./officialSourceMatch";
+import type { AssertedEvidence, EvidenceSourceContext } from "./evidenceMapper";
 
 // ------------------------------------------------------------------ Stage B
 
@@ -36,14 +41,35 @@ export interface CandidateVerification {
   findings: VerificationFinding[];
   /** An official/primary source found for this entity, if any. */
   officialSource: VerificationFinding | null;
-  /** True once an official source corroborates an aggregator-discovered lead. */
+  /** True once an official source has been MATCHED to this event — never merely
+   *  because an official-looking domain appeared in the results. */
   hasOfficialConfirmation: boolean;
+  /** Evidence Stage B recovered, ready to be persisted as real signals. A
+   *  recovered official source is worth nothing as a boolean: the gate that
+   *  needs it, GATE_CREDIBLE_EVIDENCE, reads evidence rows. */
+  recoveredEvidence: { evidence: AssertedEvidence; source: EvidenceSourceContext }[];
+  /** Every official candidate considered, accepted or not, with the reason.
+   *  Rejections are retained — "we looked and it was a different tender" is a
+   *  finding a reviewer needs. */
+  matchAudit: OfficialMatchAudit[];
   /** The entity's own verified domain, once corroborated. */
   verifiedDomain: string | null;
   /** Independent origins found, for the corroboration count. */
   independentDomains: string[];
   queriesRun: number;
   notes: string[];
+}
+
+/** One official candidate considered, and why it was accepted or rejected. */
+export interface OfficialMatchAudit {
+  candidateUrl: string;
+  candidateTitle: string;
+  accepted: boolean;
+  confidence: number;
+  method: string;
+  matchedFields: string[];
+  conflicts: string[];
+  reason: string;
 }
 
 export interface VerifyCandidateInput {
@@ -55,6 +81,29 @@ export interface VerifyCandidateInput {
   discoveryUrl?: string | null;
   /** Cap on follow-up searches for this candidate. */
   maxQueries?: number;
+  /** Identity of the procurement event being verified. Without it an official
+   *  page can only ever be "about this authority", never "about this tender",
+   *  and no match can be accepted. */
+  fingerprint?: OpportunityFingerprint;
+  /** ISO date recorded on any evidence this recovers. */
+  accessedDate?: string;
+  /** Semantic tie-breaker for inconclusive candidates. Injected so the LLM
+   *  budget gate stays at the call site and this stays testable offline. */
+  compareEvents?: (a: OpportunityFingerprint, b: OpportunityFingerprint) => Promise<SemanticEventVerdict | null>;
+}
+
+/** Read an event fingerprint off a search result. Title and snippet are all a
+ *  search API gives, so most attributes come back unknown — which is correct.
+ *  Unknown is not a conflict, and it is not a match either. */
+export function fingerprintFromFinding(finding: VerificationFinding, leadType: string): OpportunityFingerprint {
+  const text = `${finding.title}\n${finding.snippet}`;
+  const products = matchProducts(leadType, text);
+  return buildFingerprint({
+    title: finding.title,
+    text,
+    geography: findIndianStateInText(text),
+    products: products.products,
+  });
 }
 
 /**
@@ -72,6 +121,8 @@ export async function verifyCandidate(input: VerifyCandidateInput): Promise<Cand
     findings: [],
     officialSource: null,
     hasOfficialConfirmation: false,
+    recoveredEvidence: [],
+    matchAudit: [],
     verifiedDomain: null,
     independentDomains: [],
     queriesRun: 0,
@@ -118,7 +169,89 @@ export async function verifyCandidate(input: VerifyCandidateInput): Promise<Cand
 
   // A search-results page is never confirmation, however official its host.
   const usable = findings.filter((f) => !f.isSearchOrCategoryPage);
-  const officialSource = usable.find((f) => f.role === "OFFICIAL" || f.role === "PROJECT_OWNER") ?? null;
+
+  // Official-source recovery. Every official-looking candidate is tested against
+  // the event's own identity — reference number first, corroborating attributes
+  // second, a semantic comparison only when those are inconclusive. The old code
+  // took `usable.find(role === OFFICIAL)`: the first governmental-looking host in
+  // the results, matched to nothing, was enough to declare the lead confirmed.
+  const officialCandidates = usable.filter((f) => f.role === "OFFICIAL" || f.role === "PROJECT_OWNER");
+  const matchAudit: OfficialMatchAudit[] = [];
+  const recoveredEvidence: { evidence: AssertedEvidence; source: EvidenceSourceContext }[] = [];
+  const accessedDate = input.accessedDate ?? new Date().toISOString().slice(0, 10);
+  let officialSource: VerificationFinding | null = null;
+  let acceptedMatch: OfficialMatchResult | null = null;
+
+  if (input.fingerprint) {
+    for (const candidate of officialCandidates) {
+      const candidateFp = fingerprintFromFinding(candidate, input.leadType);
+      let result = matchOfficialCandidate(input.fingerprint, candidateFp);
+      if (result.method === "INSUFFICIENT" && input.compareEvents) {
+        result = await refineMatchSemantically(result, input.fingerprint, candidateFp, input.compareEvents);
+      }
+
+      matchAudit.push({
+        candidateUrl: candidate.url,
+        candidateTitle: candidate.title,
+        accepted: result.accepted,
+        confidence: result.confidence,
+        method: result.method,
+        matchedFields: result.matchedFields,
+        conflicts: result.conflicts,
+        reason: result.reason,
+      });
+
+      if (!result.accepted || officialSource) continue;
+
+      officialSource = candidate;
+      acceptedMatch = result;
+      recoveredEvidence.push({
+        evidence: {
+          signalType: "PROCUREMENT_NOTICE",
+          title: `Official source: ${candidate.title}`.slice(0, 200),
+          description: candidate.snippet,
+          whatItProves:
+            "The issuing authority's own publication of this procurement event, matched to the discovered listing.",
+          claimText: candidate.snippet || candidate.title,
+          productRelevance: candidateFp.products.length ? "HIGH" : "MEDIUM",
+          stageRelevance: "HIGH",
+          timingRelevance: candidateFp.closingDate ? "HIGH" : "NONE",
+          companyRelevance: "HIGH",
+          confidence: result.confidence,
+          // Its own group: the whole point is that this is a SECOND, independent
+          // origin. Sharing the discovery listing's group would let a recovered
+          // official source silently fail to count as corroboration.
+          independentGroupKey: `official:${registrableDomain(candidate.url) ?? candidate.url}`,
+          factOrInference: "FACT",
+          eventDate: candidateFp.closingDate,
+          publishedDate: candidateFp.publishedDate,
+          dateCertainty: candidateFp.closingDate ? "EXACT" : "UNKNOWN",
+          // Mirrors of one notice share the event key, so six reprints of the
+          // same NIT count once.
+          syndicationGroup: input.fingerprint.referenceKey ? `event:${input.fingerprint.referenceKey}` : null,
+        },
+        source: {
+          sourceUrl: candidate.url,
+          canonicalUrl: candidate.url,
+          sourceTier: candidate.tier,
+          sourceRole: candidate.role,
+          accessedDate,
+          extractedBy: "RECOVERED",
+        },
+      });
+    }
+  } else if (officialCandidates.length) {
+    matchAudit.push({
+      candidateUrl: officialCandidates[0].url,
+      candidateTitle: officialCandidates[0].title,
+      accepted: false,
+      confidence: 0,
+      method: "INSUFFICIENT",
+      matchedFields: [],
+      conflicts: [],
+      reason: "No event fingerprint was supplied, so no candidate could be proven to describe this opportunity.",
+    });
+  }
 
   // The entity's own site: a non-aggregator domain whose name echoes the entity.
   const stem = input.entityName.toLowerCase().replace(/[^a-z]/g, "").slice(0, 8);
@@ -144,11 +277,16 @@ export async function verifyCandidate(input: VerifyCandidateInput): Promise<Cand
 
   if (discoveredOnAggregator && !officialSource) {
     notes.push(
-      `Discovered on an aggregator and no official source was found for "${input.entityName}" after ${queriesRun} verification search(es). Treat the listing as unconfirmed.`
+      `Discovered on an aggregator and no official source was matched to "${input.entityName}" after ${queriesRun} verification search(es). Treat the listing as unconfirmed.`
     );
   }
-  if (officialSource) {
-    notes.push(`Official source located: ${officialSource.url}`);
+  if (officialSource && acceptedMatch) {
+    notes.push(`Official source matched (${acceptedMatch.method}, confidence ${acceptedMatch.confidence.toFixed(2)}): ${officialSource.url}. ${acceptedMatch.reason}`);
+  }
+  // An official page that turned out to be a different tender is a finding worth
+  // recording: it is the difference between "unverified" and "checked and wrong".
+  for (const rejected of matchAudit.filter((m) => !m.accepted)) {
+    notes.push(`Official candidate not matched — ${rejected.candidateUrl}: ${rejected.reason}`);
   }
   if (!pack.validSourceRoles.includes("AGGREGATOR") && discoveredOnAggregator && !officialSource) {
     notes.push(`${pack.engine} does not accept an aggregator as a confirming source.`);
@@ -158,7 +296,11 @@ export async function verifyCandidate(input: VerifyCandidateInput): Promise<Cand
     ran: true,
     findings,
     officialSource,
-    hasOfficialConfirmation: Boolean(officialSource),
+    // Confirmation means a MATCH was accepted, never that an official-looking
+    // domain appeared in the results.
+    hasOfficialConfirmation: Boolean(acceptedMatch?.accepted),
+    recoveredEvidence,
+    matchAudit,
     verifiedDomain: ownSite ? registrableDomain(ownSite.url) : null,
     independentDomains,
     queriesRun,
