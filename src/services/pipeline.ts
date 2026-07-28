@@ -10,6 +10,7 @@ import { getSettingInt } from "@/lib/settings";
 import { MESSAGE_TYPES, sourceTierForUrl, type MessageType } from "@/lib/constants";
 import { tavilySearch } from "./tavily";
 import { firecrawlScrape, extractContactsFromText } from "./firecrawl";
+import { extractPdfFromUrl, looksLikePdfUrl } from "./pdfExtract";
 import { clayEnrich } from "./clay";
 import { apolloFindPeople } from "./apollo";
 import { nimbleEnrich } from "./nimble";
@@ -444,6 +445,41 @@ export async function extractSource(rawResultId: string) {
     return { ok: false as const, error: `Firecrawl page cap reached for this run (${pagesThisRun}/${pageCap}).` };
   }
 
+  // A PDF is fetched and parsed directly rather than handed to the scraper.
+  // Firecrawl renders pages in a headless browser, and a government tender PDF
+  // does not render inside a scrape timeout — every one of them failed in the
+  // live evaluation. Fetching the bytes reads the same document in under two
+  // seconds and spends no scraper credit, so no reservation is taken.
+  if (looksLikePdfUrl(raw.url)) {
+    const pdf = await extractPdfFromUrl(raw.url);
+    if (!pdf.ok) {
+      await prisma.sourcePage.create({
+        data: { rawResultId, url: raw.url, status: "FAILED", error: pdf.error, extractor: "PDF_DIRECT" },
+      });
+      return { ok: false as const, error: pdf.error };
+    }
+
+    const pdfContacts = extractContactsFromText(pdf.data.text);
+    const pdfPage = await prisma.sourcePage.create({
+      data: {
+        rawResultId,
+        url: raw.url,
+        extractedText: pdf.data.text.slice(0, 20000),
+        summary: pdf.data.text.slice(0, 600),
+        extractedContacts: JSON.stringify(pdfContacts),
+        extractor: "PDF_DIRECT",
+        firecrawlRawJson: JSON.stringify({
+          pageCount: pdf.data.pageCount,
+          bytes: pdf.data.bytes,
+          truncated: pdf.data.truncated,
+          extractedChars: pdf.data.text.length,
+        }),
+      },
+    });
+    await prisma.rawSearchResult.update({ where: { id: rawResultId }, data: { processingStatus: "EXTRACTED" } });
+    return { ok: true as const, pageId: pdfPage.id, contacts: pdfContacts, mock: false, extractor: "PDF_DIRECT" as const };
+  }
+
   // Reserve the campaign's Firecrawl budget before scraping. Two reviewers
   // clicking Extract on different results at the same moment both used to pass
   // the read-only check and both spend. Keyed on the raw result, so re-clicking
@@ -462,11 +498,35 @@ export async function extractSource(rawResultId: string) {
   if (!scrape.ok) {
     await settleCredit(firecrawlReservation.reservationId, false);
     await prisma.sourcePage.create({
-      data: { rawResultId, url: raw.url, status: "FAILED", error: scrape.error },
+      data: { rawResultId, url: raw.url, status: "FAILED", error: scrape.error, extractor: "FIRECRAWL" },
     });
     return { ok: false as const, error: scrape.error, notConfigured: scrape.notConfigured };
   }
   await settleCredit(firecrawlReservation.reservationId, true, 1);
+
+  // A URL with no .pdf extension can still serve one — several portals hand out
+  // documents from an extensionless path. The scraper reports that rather than
+  // rendering it, and the retry costs nothing because the credit is already
+  // settled and the direct path is free.
+  if (scrape.data.servedPdf) {
+    const pdf = await extractPdfFromUrl(raw.url);
+    if (pdf.ok) {
+      const pdfContacts = extractContactsFromText(pdf.data.text);
+      const recovered = await prisma.sourcePage.create({
+        data: {
+          rawResultId,
+          url: raw.url,
+          extractedText: pdf.data.text.slice(0, 20000),
+          summary: pdf.data.text.slice(0, 600),
+          extractedContacts: JSON.stringify(pdfContacts),
+          extractor: "PDF_DIRECT",
+          firecrawlRawJson: JSON.stringify({ pageCount: pdf.data.pageCount, bytes: pdf.data.bytes, recoveredAfterScrape: true }),
+        },
+      });
+      await prisma.rawSearchResult.update({ where: { id: rawResultId }, data: { processingStatus: "EXTRACTED" } });
+      return { ok: true as const, pageId: recovered.id, contacts: pdfContacts, mock: false, extractor: "PDF_DIRECT" as const };
+    }
+  }
 
   const contacts = extractContactsFromText(scrape.data.markdown);
   const page = await prisma.sourcePage.create({
@@ -476,11 +536,12 @@ export async function extractSource(rawResultId: string) {
       extractedText: scrape.data.markdown.slice(0, 20000),
       summary: scrape.data.markdown.slice(0, 600),
       extractedContacts: JSON.stringify(contacts),
+      extractor: "FIRECRAWL",
       firecrawlRawJson: JSON.stringify(scrape.data.raw).slice(0, 50000),
     },
   });
   await prisma.rawSearchResult.update({ where: { id: rawResultId }, data: { processingStatus: "EXTRACTED" } });
-  return { ok: true as const, pageId: page.id, contacts, mock: scrape.mock };
+  return { ok: true as const, pageId: page.id, contacts, mock: scrape.mock, extractor: "FIRECRAWL" as const };
 }
 
 // ---------------------------------------------------------------- Stage 4

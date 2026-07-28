@@ -140,9 +140,16 @@ model SourcePage {
   summary           String?
   extractedContacts String? // JSON: emails/phones/names found on page
   firecrawlRawJson  String?
+  /// Which path read this page: FIRECRAWL (browser render) or PDF_DIRECT (fetch
+  /// the bytes and parse them). PDFs go direct because a tender document does
+  /// not render inside a scrape timeout, and the direct path costs no credit —
+  /// so the two are not interchangeable for cost reporting.
+  extractor         String          @default("FIRECRAWL")
   extractedAt       DateTime        @default(now())
   status            String          @default("EXTRACTED") // EXTRACTED | FAILED
   error             String?
+
+  @@index([extractor])
 }
 
 // The Company model is the ACCOUNT entity (the durable account-universe record).

@@ -11,7 +11,7 @@ lead quality at all.
 | 1. Historical negative benchmark | Whether known false-positive patterns are still suppressed | Any precision claim — it has no confirmed positives |
 | 2. Synthetic fixtures | That a code path works | That the path finds real opportunities |
 | 3. Human-labelled evaluation | Precision and recall | — *(does not exist yet)* |
-| 4. Live retrieval | That the repaired path works against real sources | A rate — n=11 |
+| 4. Live retrieval | That the repaired path works against real sources | A rate — n=10 |
 
 ---
 
@@ -19,14 +19,14 @@ lead quality at all.
 
 | | Before | After |
 | --- | --- | --- |
-| Tests | 299 | **495** (+196) |
-| Test files | 23 | 31 |
+| Tests | 299 | **514** (+215) |
+| Test files | 23 | 32 |
 | TypeScript | pass | pass |
 | ESLint | pass | pass |
 | Prisma validate | pass | pass |
 | Production build | pass | pass |
 | Production advisories | 13 (12 high, 1 moderate) | **0** |
-| Migrations | 10 | 15 |
+| Migrations | 10 | 16 |
 
 New test files, and the defect each exists to prevent recurring:
 
@@ -40,6 +40,7 @@ New test files, and the defect each exists to prevent recurring:
 | `queryValidator.test.ts` | 22 | An LLM-authored query bypassing every safeguard |
 | `creditReservations.test.ts` | 18 | Two concurrent callers both spending the same credit |
 | `resultCeiling.test.ts` | 8 | A campaign storing more results than its cap |
+| `pdfExtract.test.ts` | 17 | A scanned PDF being passed off as a document the pipeline read |
 
 ## 2. Historical negative benchmark
 
@@ -103,35 +104,46 @@ reviewer.
 
 ## 5. Live retrieval
 
-Two campaigns, 11 results, real providers. Full detail in
+Two campaigns, 10 results, real providers. Full detail in
 `LEAD_QUALITY_V4_LIVE_EVAL.md`.
 
 | | Result |
 | --- | --- |
-| Public-sector results kept through prequalification | **3 / 7** |
-| ...under the old predicate | **0 / 7** |
-| Leads reaching the database | 1 |
-| Leads reloading with an identical score and class | **1 / 1** |
-| Extraction failures (government PDF timeouts) | 3 |
-| Model spend | $0.034 |
+| Public-sector results kept through prequalification | **1 / 4** |
+| ...under the old predicate | **0 / 4** |
+| Leads reaching the database | 2 |
+| Leads reloading with an identical score and class | **2 / 2** |
+| Extraction failures | 0 (was 3 — all government PDF timeouts) |
+| Model spend | $0.062 |
 
-Two findings that only a live run could produce:
+Three findings that only a live run could produce:
 
-1. **Extraction, not scoring, is the binding constraint on domestic yield.**
-   Government tender PDFs on slow government hosts time out in Firecrawl. The
-   sources most likely to carry a matched official reference are the ones the
-   extractor cannot currently read.
+1. **Extraction, not scoring, was the binding constraint on domestic yield** —
+   and the hosts were not at fault. Firecrawl renders pages in a browser, and a
+   730-page tender PDF does not render inside a scrape timeout; fetched directly
+   the same document parses in 4.6 seconds. PDFs now bypass the scraper
+   entirely, costing no credit. Scanned documents are refused with OCR named as
+   the reason rather than passed on as text the pipeline never read.
 2. **A credit-reservation defect that unit tests missed.** With a budget of six
    and one used, the second scrape of every run was refused as "under
    contention" while the budget was almost entirely unspent. Fixed, with a
    regression test.
+3. **A round-trip regression that the unit suite did not catch.** Two
+   PDF-derived leads drifted 49→51 and 24→25: three route fallbacks existed only
+   on the reload side, so a value conversion deliberately stored as null came
+   back populated. Now applied before the write, on both paths, with two
+   regression tests.
 
-The one lead that did convert scored `WATCHLIST_SIGNAL` with three gates failed
-and two caps applied. Its "entity" is a tender line item rather than an
-organisation, so `GATE_NAMED_ENTITY` failing is correct behaviour — the system
-declined to promote something that looks like a lead and is not.
+Both converted leads scored `WATCHLIST_SIGNAL` with gates failed and caps
+applied — correct behaviour on sources that are status reports and budget
+documents rather than live tenders. The system declined to promote things that
+look like leads and are not.
 
-**n = 11.** No rate is quoted from it.
+Public-sector counts vary run to run because the search results do; across the
+three runs of this evaluation, every public-sector rejection was an aggregator
+index page or out-of-scope work, never the issuer.
+
+**n = 10.** No rate is quoted from it.
 
 ## Behaviour changes a reviewer should expect
 
@@ -148,7 +160,11 @@ declined to promote something that looks like a lead and is not.
 4. **Re-analysis no longer deletes recovered evidence.** A matched official
    source is marked `RECOVERED` and survives, because re-reading the discovery
    page cannot rediscover a source that page never linked to.
-5. **Scores may move on first re-score after deploy.** A lead written before this
+5. **PDFs no longer cost a scraper credit.** A `.pdf` URL is fetched and parsed
+   directly, before any Firecrawl reservation is taken. `SourcePage.extractor`
+   records which path read each page, so the two are distinguishable for cost
+   reporting.
+6. **Scores may move on first re-score after deploy.** A lead written before this
    migration has empty qualification columns; its first re-score backfills them
    from the same derivations, and the score may change because the evidence
    feeding it is now complete. Subsequent re-scores are stable. This is the

@@ -1,7 +1,7 @@
 # Lead quality v4 — implementation report
 
 Branch `fix/lead-quality-production-v4`, from `feat/lead-quality-rebuild` at
-`b2e0077`. Eight commits, 91 files, five migrations. Nothing pushed, nothing
+`b2e0077`. Ten commits, six migrations. Nothing pushed, nothing
 merged.
 
 ## What this run covers
@@ -245,6 +245,55 @@ reported.
 Two cross a major version, so ExcelJS was smoke-tested end to end — `uuid` v11
 changed its module shape and no unit test exercises the export writer at runtime.
 
+### PDF extraction (follow-up to the live run's main finding)
+
+**Was:** every government tender PDF failed extraction — `wbiwd.gov.in` HTTP 408
+`SCRAPE_TIMEOUT`, `gad.gujarat.gov.in` HTTP 500 `ERR_TIMED_OUT`, `wapcos.co.in`
+timed out. Those documents carry the reference number, authority, scope and
+closing date, so the sources most likely to lift `CAP_AGGREGATOR_UNVERIFIED`
+were the ones the pipeline could not read.
+
+**The cause was not the hosts.** Fetched directly, the Gujarat document returns
+HTTP 200 in 4.8 seconds — 4.7 MB of `application/pdf`. Firecrawl renders pages
+in a headless browser, and a 730-page PDF does not render inside a scrape
+timeout.
+
+**Now:** a `.pdf` URL is fetched and parsed directly, before any Firecrawl
+reservation is taken, so it costs no scraper credit. The same document extracts
+in 4.6 seconds. Firecrawl is also given a longer budget (90s outer, 75s inner)
+and one retry on transient failures, and reports when an extensionless URL
+served a PDF so it can be re-read through the direct path.
+
+**A hand-rolled extractor was tried first and rejected.** It recovered the
+English text, but the document's Gujarati runs use a custom-encoded font where
+the bytes are glyph ids — ~90% of the output was noise. Noise is worse than
+failure here: it flows into the LLM analysis and can become fabricated evidence.
+`unpdf` resolves the ToUnicode maps properly (98.9% printable against 8%) and
+has no transitive dependencies; the audit stays at 0.
+
+**A scanned PDF is refused, not passed on.** `assessExtractedText` rejects
+documents that parse successfully and yield almost nothing, naming OCR as the
+reason — including the case of a readable cover page in front of scanned body
+pages. Passing that through would let the analysis stage infer facts from a page
+it never read.
+
+`wbiwd.gov.in` remains unreachable at TCP level from this network. That is a
+network fact, and it now reads as one rather than as a scrape timeout.
+
+*Files:* `pdfExtract.ts`, `firecrawl.ts`, `pipeline.ts`, migration
+`v4_pdf_direct_extraction` (adds `SourcePage.extractor`).
+*Tests:* `pdfExtract.test.ts` — 17 cases, most of them on the refusal guard.
+
+**This also exposed a round-trip regression that the unit suite did not.** Two
+PDF-derived leads drifted 49→51 and 24→25 on reload. Stage C returns a portal
+URL for a `DIRECT_BID` route and null for a `PROJECT_QUOTATION` one, so a tender
+on a `.gov.in` host stored null — and `inputsFromPersisted` re-derived the source
+URL from a fallback that existed only on its side, inventing five actionability
+points. The fallbacks were correct; they were applied after the read instead of
+before the write. All three (`portalUrl`, `registrationPath`, `enquiryRoute`) now
+run through one `withRouteFallbacks` used by both paths, with two regression
+tests that fail if the fallback moves back.
+
 ### P1.8 — PostgreSQL
 
 **Not done.** No PostgreSQL instance was available. See `DEPLOYMENT.md` for the
@@ -273,7 +322,7 @@ named `model_prediction_NOT_A_LABEL` and ignored on import.
 
 | | Before (`b2e0077`) | After |
 | --- | --- | --- |
-| Tests | 299 | **495** |
+| Tests | 299 | **514** |
 | TypeScript | pass | pass |
 | ESLint | pass | pass |
 | Prisma validate | pass | pass |
@@ -298,17 +347,16 @@ Full detail in `LEAD_QUALITY_V4_LIVE_EVAL.md`.
   issuer was never the reason.
 - **Round-trip confirmed against real rows.** The one lead that reached the
   database reloaded with an identical score and class.
-- **Extraction is the bottleneck.** Government tender PDFs on slow government
-  hosts time out in Firecrawl, so the highest-value domestic sources are the ones
-  the extractor currently cannot read. This is the single biggest limit on
-  domestic yield and is not addressed by this run.
+- **Extraction was the bottleneck, and is now fixed.** Government tender PDFs
+  timed out in Firecrawl on every attempt; they are now fetched and parsed
+  directly. The re-run converted a lead from a PDF source that previously
+  produced nothing, and both leads reloaded identically.
 - **Cost:** $0.034 of model spend for the whole run. Tavily and Firecrawl are
   counted in provider credits, not dollars, and the two are not added together.
 
 ## What is still outstanding
 
-1. **Extraction of government PDFs.** The live run's clearest finding.
-2. **Phase 3** — intent-first query packs per engine, unified platform adapter.
+1. **Phase 3** — intent-first query packs per engine, unified platform adapter.
 3. **Phase 4** — the six-dimension scoring model and explicit anchor bands.
 4. **Phase 5** — multi-engine retrieval evaluation with human review.
 5. **Phase 6** — PostgreSQL, CI gates.

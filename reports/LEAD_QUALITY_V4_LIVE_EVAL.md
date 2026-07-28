@@ -1,6 +1,6 @@
 # Live retrieval evaluation — scoring policy v4.0.0
 
-Run at 2026-07-27T21:01:10.745Z, 112s wall clock, against live
+Run at 2026-07-28T18:42:19.614Z, 93s wall clock, against live
 Tavily, Firecrawl and Claude inside a per-campaign budget of
 `{"tavily":6,"firecrawl":6,"llm":60}`.
 
@@ -14,14 +14,14 @@ a precision figure, and none is offered below.
 | | |
 | --- | --- |
 | Campaigns | 2 |
-| Results discovered | 11 |
-| Leads scored | 1 |
-| Public-sector results kept through prequalification | 3/7 |
-| Leads reloading with an identical score and class | 1/1 |
-| LLM spend | $0.0341 |
-| Provider credits | FIRECRAWL 3, TAVILY 24 |
+| Results discovered | 10 |
+| Leads scored | 2 |
+| Public-sector results kept through prequalification | 1/4 |
+| Leads reloading with an identical score and class | 2/2 |
+| LLM spend | $0.0622 |
+| Provider credits | FIRECRAWL 1, TAVILY 24 |
 
-4 public-sector result(s) were rejected — the per-campaign detail below shows whether the reason was scope or expiry rather than the issuer.
+3 public-sector result(s) were rejected — the per-campaign detail below shows whether the reason was scope or expiry rather than the issuer.
 
 **Every lead reloaded identically.** This is the P0.2 invariant, checked against real persisted rows rather than an in-memory fixture.
 
@@ -37,85 +37,17 @@ Verifies: government routing on live public-sector sources.
 | Stage | Count |
 | --- | ---: |
 | Stored by discovery | 5 |
-| Duplicates skipped before spend | 2 |
+| Duplicates skipped before spend | 1 |
 | Passed prequalification | 1 |
 | Rejected at prequalification | 4 |
-| Public-sector issuers seen | 3 |
+| Public-sector issuers seen | 2 |
 | ...kept through prequalification | 1 |
-| Page extraction succeeded | 0 |
-| Page extraction failed | 1 |
-| Converted to scored leads | 0 |
-| Conversion failed | 0 |
-
-Diagnostics:
-
-- Extract failed (https://wbiwd.gov.in/uploads/tender/ten_1758021026.pdf): FIRECRAWL HTTP 408: {"success":false,"code":"SCRAPE_TIMEOUT","error":"The scrape operation timed out before completing. This happens when a page takes too long to load, render, or process. Possible causes: (1) The website is sl
-
-### Classification
-
-| Class | Count |
-| --- | ---: |
-| Tier A — live opportunity | 0 |
-| Tier B — qualified opportunity | 0 |
-| Strategic account to qualify | 0 |
-| Watchlist signal | 0 |
-| Research only | 0 |
-| Rejected | 0 |
-| Evidence-uplift queue | 0 |
-
-
-
-### Official-source recovery
-
-_No official candidates considered — no lead in this run cleared the verification threshold._
-
-### Round-trip stability
-
-_No leads produced, so nothing to reload._
-
-### Credit reservations
-
-| Provider | Action | Status | Estimated | Actual |
-| --- | --- | --- | ---: | ---: |
-| TAVILY | search | CONSUMED | 1 | 1 |
-| TAVILY | search | CONSUMED | 1 | 1 |
-| TAVILY | search | CONSUMED | 2 | 2 |
-| TAVILY | search | CONSUMED | 1 | 1 |
-| TAVILY | search | CONSUMED | 1 | 1 |
-| TAVILY | search | CONSUMED | 1 | 1 |
-| FIRECRAWL | scrape | RELEASED | 1 | 0 |
-
-A RELEASED row is a call that failed and returned its budget. Estimated above
-actual is a search that returned fewer results than it asked for.
-
-
----
-
-## LIVE-EVAL — East India project pipeline
-
-Engine **DOMESTIC_PROJECT**, geography **Odisha**.
-Verifies: full conversion, scoring and round-trip stability.
-
-27 query variants generated, 6 issued.
-
-### Where results dropped out
-
-| Stage | Count |
-| --- | ---: |
-| Stored by discovery | 6 |
-| Duplicates skipped before spend | 1 |
-| Passed prequalification | 2 |
-| Rejected at prequalification | 4 |
-| Public-sector issuers seen | 4 |
-| ...kept through prequalification | 2 |
 | Page extraction succeeded | 1 |
-| Page extraction failed | 1 |
+| Page extraction failed | 0 |
 | Converted to scored leads | 1 |
 | Conversion failed | 0 |
 
-Diagnostics:
 
-- Extract failed (https://www.wapcos.co.in/media/docs/Tenders/Tender_docuement): FIRECRAWL HTTP 408: {"success":false,"code":"SCRAPE_TIMEOUT","error":"The scrape operation timed out before completing. This happens when a page takes too long to load, render, or process. Possible causes: (1) The website
 
 ### Classification
 
@@ -139,10 +71,78 @@ _No official candidates considered — no lead in this run cleared the verificat
 
 1/1 identical on reload.
 
-- **5\. Decongestion of Paramanadpur to Nabadia D/C, Mallipur to Kankardia D/C and Renovation of Ghodamara D/C under Kujanga** — WATCHLIST_SIGNAL (50)
-  - Failed gates: GATE_NAMED_ENTITY, GATE_CREDIBLE_EVIDENCE, GATE_CONCRETE_ACTION
-  - Caps: CAP_AGGREGATOR_UNVERIFIED, CAP_UNKNOWN_SIGNAL_DATE
-  - Next action: Send 5\. Decongestion of Paramanadpur to Nabadia D/C, Mallipur to Kankardia D/C and Renovation of Ghodamara D/C under Kujanga a quotation for the identified scope and confirm the procurement timeline.
+- **Status of Water Supply Projects with Water Treatment Plants (WTPs) Approved under AMRRUT 2.0 as on 02.03.2026** — WATCHLIST_SIGNAL (51)
+  - Failed gates: GATE_CONCRETE_ACTION
+  - Caps: CAP_UNKNOWN_SIGNAL_DATE
+  - Next action: Send Status of Water Supply Projects with Water Treatment Plants (WTPs) Approved under AMRRUT 2.0 as on 02.03.2026 a quotation for the identified scope and confirm the procurement timeline.
+
+### Credit reservations
+
+| Provider | Action | Status | Estimated | Actual |
+| --- | --- | --- | ---: | ---: |
+| TAVILY | search | CONSUMED | 1 | 1 |
+| TAVILY | search | CONSUMED | 1 | 1 |
+| TAVILY | search | CONSUMED | 1 | 1 |
+| TAVILY | search | CONSUMED | 1 | 1 |
+| TAVILY | search | CONSUMED | 1 | 1 |
+| TAVILY | search | CONSUMED | 1 | 1 |
+
+A RELEASED row is a call that failed and returned its budget. Estimated above
+actual is a search that returned fewer results than it asked for.
+
+
+---
+
+## LIVE-EVAL — East India project pipeline
+
+Engine **DOMESTIC_PROJECT**, geography **Odisha**.
+Verifies: full conversion, scoring and round-trip stability.
+
+27 query variants generated, 6 issued.
+
+### Where results dropped out
+
+| Stage | Count |
+| --- | ---: |
+| Stored by discovery | 5 |
+| Duplicates skipped before spend | 2 |
+| Passed prequalification | 2 |
+| Rejected at prequalification | 3 |
+| Public-sector issuers seen | 2 |
+| ...kept through prequalification | 0 |
+| Page extraction succeeded | 1 |
+| Page extraction failed | 0 |
+| Converted to scored leads | 1 |
+| Conversion failed | 0 |
+
+
+
+### Classification
+
+| Class | Count |
+| --- | ---: |
+| Tier A — live opportunity | 0 |
+| Tier B — qualified opportunity | 0 |
+| Strategic account to qualify | 0 |
+| Watchlist signal | 1 |
+| Research only | 0 |
+| Rejected | 0 |
+| Evidence-uplift queue | 1 |
+
+Zero Tier A is a legitimate result rather than a failure: genuine opportunity supply varies, and the gate detail below says which verification stage each lead stopped at.
+
+### Official-source recovery
+
+_No official candidates considered — no lead in this run cleared the verification threshold._
+
+### Round-trip stability
+
+1/1 identical on reload.
+
+- **India's Semiconductor Manufacturing Expansion Gains Momentum with 12 Approved Facilities** — WATCHLIST_SIGNAL (34)
+  - Failed gates: GATE_CURRENT_TRIGGER, GATE_CREDIBLE_EVIDENCE, GATE_COMMERCIAL_ROUTE, GATE_CONCRETE_ACTION, GATE_NO_DISQUALIFIER
+  - Caps: CAP_NO_ACTION_ROUTE
+  - Next action: No route yet. Next research step: India's Semiconductor Manufacturing Expansion Gains Momentum with 12 Approved Facilities MEP contractor appointed plumbing package.
 
 ### Credit reservations
 
@@ -155,7 +155,6 @@ _No official candidates considered — no lead in this run cleared the verificat
 | TAVILY | search | CONSUMED | 1 | 1 |
 | TAVILY | search | CONSUMED | 1 | 1 |
 | FIRECRAWL | scrape | CONSUMED | 1 | 1 |
-| FIRECRAWL | scrape | RELEASED | 1 | 0 |
 
 A RELEASED row is a call that failed and returned its budget. Estimated above
 actual is a search that returned fewer results than it asked for.
@@ -170,11 +169,11 @@ produce a dollar figure that is mostly credit counts.
 
 | Provider | Calls | Cost | Unit |
 | --- | ---: | ---: | --- |
-| FIRECRAWL | 3 | 3 | provider credits |
-| LLM | 10 | $0.0341 | USD |
+| FIRECRAWL | 2 | 1 | provider credits |
+| LLM | 12 | $0.0622 | USD |
 | TAVILY | 12 | 24 | provider credits |
 
-LLM spend for the whole run: **$0.0341**, i.e. $0.0341 of model cost per scored lead.
+LLM spend for the whole run: **$0.0622**, i.e. $0.0311 of model cost per scored lead.
 Tavily and Firecrawl dollar cost depends on the plan and is not derivable from
 the credit count, so it is not asserted here.
 

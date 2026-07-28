@@ -358,6 +358,56 @@ describe("convert -> persist -> reload -> rescore", () => {
     expect(after.actionability).toBeGreaterThanOrEqual(before.actionability);
   });
 
+  // Found by the live run, not by this file: two leads drifted 49→51 and 24→25.
+  // Stage C returns a portal URL for a DIRECT_BID route and null for a
+  // PROJECT_QUOTATION one, so a tender PDF on a .gov.in host stored null — and
+  // the reload path re-derived the source URL from its own fallback, inventing
+  // five actionability points on re-score. The fallbacks were right; they were
+  // applied after the read instead of before the write.
+  it("is stable when Stage C returns no portal but the source is an official one", () => {
+    const analysis = tenderAnalysis();
+    const ctx: AnalysisContext = {
+      engineType: "DOMESTIC_PROJECT",
+      leadType: "DOMESTIC",
+      geography: "West Bengal",
+      url: "https://wbphed.gov.in/tenders/nit-09",
+      companyName: "West Bengal PHED — Malda Division",
+      hasEmail: true,
+      hasPhone: false,
+      asOfDate: AS_OF,
+      accessedDate: AS_OF,
+      // A quotation route: Stage C hands back no portal even though the lead
+      // was discovered on the authority's own site.
+      salesRoute: { ...TENDER_ROUTE, type: "PROJECT_QUOTATION", portalUrl: null, registrationPath: null },
+    };
+
+    const { atConversion } = assertStable(analysis, ctx);
+    // The fallback must still APPLY — the point is that both sides apply it,
+    // not that it was removed.
+    expect(atConversion.subScores.actionability.verifiedRouteToAct.reason).toContain("portal");
+  });
+
+  it("is stable when a vendor-registration signal exists but the route type is something else", () => {
+    const analysis = tenderAnalysis();
+    analysis.evidenceSignals.push({
+      ...analysis.evidenceSignals[0],
+      signalType: "VENDOR_REGISTRATION",
+      title: "Approved-make enlistment notice",
+    });
+    assertStable(analysis, {
+      engineType: "DOMESTIC_PROJECT",
+      leadType: "DOMESTIC",
+      geography: "West Bengal",
+      url: "https://wbphed.gov.in/tenders/nit-09",
+      companyName: "West Bengal PHED — Malda Division",
+      hasEmail: false,
+      hasPhone: false,
+      asOfDate: AS_OF,
+      accessedDate: AS_OF,
+      salesRoute: { ...TENDER_ROUTE, type: "PROJECT_QUOTATION", registrationPath: null },
+    });
+  });
+
   it("reproduces the same score on repeated reloads", () => {
     const analysis = tenderAnalysis();
     const ctx: AnalysisContext = {

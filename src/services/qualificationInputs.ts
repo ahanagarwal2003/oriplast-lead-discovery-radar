@@ -121,6 +121,33 @@ export interface RouteFacts {
   requiredDocuments: string[];
 }
 
+/**
+ * Fill in the route facts that are derivable from the source rather than from
+ * Stage C, on BOTH paths.
+ *
+ * These fallbacks used to live only in `inputsFromPersisted`, which made them a
+ * round-trip bug: Stage C returns `portalUrl` for a DIRECT_BID route and null
+ * for a PROJECT_QUOTATION one, so a tender PDF on a .gov.in host stored null and
+ * then reloaded with the source URL — five actionability points that appeared
+ * out of nowhere on re-score. The live run caught it on two leads (49→51,
+ * 24→25).
+ *
+ * The fallbacks themselves are right: a source that IS an official portal is a
+ * route whatever route type Stage C settled on. They just have to be applied
+ * before the value is stored, not after it is read.
+ */
+function withRouteFallbacks(
+  facts: RouteFacts,
+  ctx: { sourceUrl: string | null; sourceRole: SourceRole; hasVendorRegistrationSignal: boolean; companyDomain: string | null }
+): RouteFacts {
+  return {
+    ...facts,
+    portalUrl: facts.portalUrl ?? (ctx.sourceRole === "OFFICIAL" ? ctx.sourceUrl : null),
+    registrationPath: facts.registrationPath ?? (ctx.hasVendorRegistrationSignal ? "Vendor registration route identified" : null),
+    enquiryRoute: facts.enquiryRoute ?? ctx.companyDomain,
+  };
+}
+
 function deriveRouteAndAction(params: {
   facts: RouteFacts;
   entityName: string | null;
@@ -214,14 +241,12 @@ export function evidenceRowsFromAnalysis(analysis: LeadAnalysis, ctx: AnalysisCo
   return rows;
 }
 
-function defaultRouteFacts(analysis: LeadAnalysis, ctx: AnalysisContext, officialSourceUrl: string | null): RouteFacts {
+function defaultRouteFacts(analysis: LeadAnalysis): RouteFacts {
   return {
     type: null,
-    portalUrl: officialSourceUrl,
+    portalUrl: null,
     epcRoute: null,
-    registrationPath: analysis.evidenceSignals.some((s) => s.signalType === "VENDOR_REGISTRATION")
-      ? "Vendor registration route identified"
-      : null,
+    registrationPath: null,
     enquiryRoute: analysis.companyProfile.likelyDomain,
     actionText: analysis.nextAction,
     actionOwner: null,
@@ -242,7 +267,12 @@ export function inputsFromAnalysis(analysis: LeadAnalysis, ctx: AnalysisContext)
   const deadline = normaliseDate(window.endEstimate).date;
   const officialConfirmed = Boolean(ctx.officialMatchAccepted) || source.role === "OFFICIAL";
 
-  const routeFacts = ctx.salesRoute ?? defaultRouteFacts(analysis, ctx, source.role === "OFFICIAL" ? (ctx.url ?? null) : null);
+  const routeFacts = withRouteFallbacks(ctx.salesRoute ?? defaultRouteFacts(analysis), {
+    sourceUrl: ctx.url ?? null,
+    sourceRole: source.role,
+    hasVendorRegistrationSignal: analysis.evidenceSignals.some((s) => s.signalType === "VENDOR_REGISTRATION"),
+    companyDomain: analysis.companyProfile.likelyDomain,
+  });
   const chain = analysis.decisionChain.map((m) => ({
     role: m.role,
     personName: m.personName,
@@ -380,19 +410,28 @@ export function inputsFromPersisted(lead: PersistedLead, opts?: { asOfDate?: str
   const signals = toScoringSignals(lead.evidenceSignals);
 
   const chain = lead.decisionChain;
-  const routeFacts: RouteFacts = {
-    type: lead.salesRouteType,
-    portalUrl: lead.officialPortalUrl ?? (source.role === "OFFICIAL" ? sourceUrl : null),
-    epcRoute: lead.epcRoute,
-    registrationPath:
-      lead.registrationPath ??
-      (lead.evidenceSignals.some((s) => s.signalType === "VENDOR_REGISTRATION") ? "Vendor registration route identified" : null),
-    enquiryRoute: lead.enquiryRoute ?? lead.company?.domain ?? null,
-    actionText: lead.nextAction,
-    actionOwner: lead.actionOwner,
-    actionChannel: lead.actionChannel ?? (lead.routeToMarket !== "UNKNOWN" ? lead.routeToMarket : null),
-    requiredDocuments: parseJsonArray(lead.actionRequiredDocuments),
-  };
+  // The same fallbacks the fresh path applies, so a lead written under v4 finds
+  // its columns already resolved and this is a no-op — while a row written
+  // before the migration still derives what it can.
+  const routeFacts = withRouteFallbacks(
+    {
+      type: lead.salesRouteType,
+      portalUrl: lead.officialPortalUrl,
+      epcRoute: lead.epcRoute,
+      registrationPath: lead.registrationPath,
+      enquiryRoute: lead.enquiryRoute,
+      actionText: lead.nextAction,
+      actionOwner: lead.actionOwner,
+      actionChannel: lead.actionChannel ?? (lead.routeToMarket !== "UNKNOWN" ? lead.routeToMarket : null),
+      requiredDocuments: parseJsonArray(lead.actionRequiredDocuments),
+    },
+    {
+      sourceUrl,
+      sourceRole: source.role,
+      hasVendorRegistrationSignal: lead.evidenceSignals.some((s) => s.signalType === "VENDOR_REGISTRATION"),
+      companyDomain: lead.company?.domain ?? null,
+    }
+  );
 
   const { route, action } = deriveRouteAndAction({
     facts: routeFacts,
