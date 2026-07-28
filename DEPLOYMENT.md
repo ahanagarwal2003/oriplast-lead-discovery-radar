@@ -51,7 +51,51 @@ requires a data migration; the audit script covers it in the meantime.
 - **Scheduler lock** already uses a database row, so it works across instances
   as-is.
 - **Credit reservations** already use a unique constraint, so they work across
-  instances as-is.
+  instances as-is. Note the constraint is now
+  `(tool, action, scope, scopeKey, slot)` — the scope distinguishes a daily
+  provider cap from a per-campaign budget, which are separate ceilings a single
+  spend can be subject to at once.
+
+### 5. Backup, restore and rollback
+
+**This procedure is documented, not executed.** No PostgreSQL instance was
+available during the v4 work, so nothing below has been run against a real
+server. Treat it as a plan to validate, not a verified runbook, and do not claim
+SQLite is production-ready for shared multi-user deployment in the meantime.
+
+Before migrating:
+
+```bash
+cp prisma/dev.db "backups/dev.db.$(date +%Y%m%d-%H%M%S)-pre-postgres.bak"
+```
+
+Backing up PostgreSQL:
+
+```bash
+pg_dump --format=custom --no-owner "$DATABASE_URL" > backups/oriplast-$(date +%Y%m%d-%H%M%S).dump
+```
+
+Restoring:
+
+```bash
+pg_restore --clean --if-exists --no-owner --dbname="$DATABASE_URL" backups/<file>.dump
+```
+
+Rolling back the migration itself: keep the SQLite file. Because the cutover is a
+provider switch plus a fresh `migrate dev`, the rollback is to revert
+`schema.prisma`, restore `DATABASE_URL` to the SQLite path and redeploy — the
+SQLite database is untouched by the PostgreSQL work as long as no writes were
+directed at it during the cutover window.
+
+**Test against PostgreSQL before trusting it**, specifically the four things that
+depend on database behaviour rather than application logic:
+
+1. Concurrent campaign claims — two ticks against one due campaign.
+2. Credit reservations under contention, including a released reservation
+   followed by a new one *(this is the case that broke on SQLite: see
+   `creditReservations.test.ts`)*.
+3. Account and opportunity deduplication with the blocking keys.
+4. A signed Clay callback delivered twice.
 
 ## Environment
 
@@ -80,14 +124,52 @@ matches on shared keys and NULL shares nothing. It is safe to re-run.
 
 ## Rollback
 
-Revert the branch and redeploy. The v3 columns were added additively with
-defaults, and `score` / `priorityBand` were kept populated throughout, so a
+Revert the branch and redeploy. Every v3 and v4 column was added additively with
+a default, and `score` / `priorityBand` are kept populated throughout, so a
 rolled-back application reads the old columns unchanged and needs no data repair.
 
 To roll back a scoring-policy change specifically: bump
 `SCORING_POLICY_VERSION` in `src/lib/scoringPolicy.ts` and re-run analysis. The
 version is stamped on every score row, so mixed-policy data is always
 identifiable and a partial re-score is never ambiguous.
+
+### Rolling out v4.0.0
+
+Expect scores to move **once** on the first re-score after deploy, then stay put.
+A lead written before the `v4_qualification_inputs_and_official_match` migration
+has empty qualification columns; its first re-score backfills them from the same
+derivations that produce a fresh score, and the number may change because the
+evidence feeding it is now complete rather than partially dropped. Subsequent
+re-scores are stable — that is what `roundTrip.test.ts` guarantees.
+
+Because of that, re-score a sample before backfilling:
+
+```bash
+npx tsx scripts/rescore-leads.ts --limit 25 --dry-run   # preview, writes nothing
+npx tsx scripts/rescore-leads.ts --limit 25             # commit the sample
+npx tsx scripts/rescore-leads.ts                        # then the rest
+```
+
+A representative preview from this branch:
+
+```
+  cms238vr  59 → 39  STRATEGIC_ACCOUNT_TO_QUALIFY → RESEARCH_ONLY
+```
+
+Downward movement of that shape is expected — the stricter concrete-action gate
+plus evidence that no longer loses its claim text and dates on reload.
+
+`scorePolicyVersion` on each row says which policy produced it, so a partial
+backfill is always identifiable and can be resumed.
+
+Two behaviour changes will be visible to reviewers immediately, and both are
+intended:
+
+- **Public-sector tenders now appear in the review queue.** They were previously
+  deleted at prequalification.
+- **Some leads lose `GATE_CONCRETE_ACTION`.** It used to pass on route type
+  alone and now applies the entity-specificity test. This can only lower a
+  lead's class, never raise it.
 
 ## Verification
 
