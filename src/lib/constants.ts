@@ -1434,7 +1434,7 @@ export const EVENT_LEAD_SOURCE_LABELS: Record<EventLeadSource, string> = {
 };
 
 // ------------------------------------------------ Web collectors (Phase 5)
-export const COLLECTOR_TYPES = ["TAVILY", "FIRECRAWL", "SCRAPY", "PARSEHUB", "RSS", "CSV_API", "MANUAL"] as const;
+export const COLLECTOR_TYPES = ["TAVILY", "FIRECRAWL", "SCRAPY", "PARSEHUB", "RSS", "CSV_API", "MANUAL", "DEALER_LOCATOR"] as const;
 export type CollectorType = (typeof COLLECTOR_TYPES)[number];
 
 export const COLLECTOR_TYPE_LABELS: Record<CollectorType, string> = {
@@ -1444,6 +1444,7 @@ export const COLLECTOR_TYPE_LABELS: Record<CollectorType, string> = {
   PARSEHUB: "ParseHub job",
   RSS: "RSS feed",
   CSV_API: "CSV / API import",
+  DEALER_LOCATOR: "Competitor dealer locator",
   MANUAL: "Manual submission",
 };
 

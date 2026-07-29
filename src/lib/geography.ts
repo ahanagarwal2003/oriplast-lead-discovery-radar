@@ -239,6 +239,29 @@ export function canonicalIndianState(value: string | null | undefined): string |
  * it turns "no geography evidence" into a false conflict when two records are
  * compared.
  */
+/**
+ * Find an Indian city named anywhere in free text, and return it with its state.
+ *
+ * Dealer addresses routinely name only a locality — "3/192, BAZAR STREET,
+ * SRIKALAHASTI" carries no state and no pincode. Reading the city is the only
+ * way most of those records become targetable by geography at all: on a real
+ * harvest of 562 dealer addresses, the state was stated in 32.
+ *
+ * Short names are excluded for the same reason as the state scan: a three-letter
+ * token collides with ordinary words, and a wrong city means a wrong state.
+ */
+export function findIndianCityInText(text: string | null | undefined): { city: string; state: string } | null {
+  const haystack = (text ?? "").toLowerCase();
+  if (!haystack) return null;
+  let best: { city: string; state: string; length: number } | null = null;
+  for (const [city, state] of Object.entries(INDIAN_CITIES)) {
+    if (city.length < 5) continue;
+    if (!new RegExp(`\\b${city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(haystack)) continue;
+    if (!best || city.length > best.length) best = { city, state, length: city.length };
+  }
+  return best ? { city: best.city, state: best.state } : null;
+}
+
 export function findIndianStateInText(text: string | null | undefined): string | null {
   const haystack = (text ?? "").toLowerCase();
   if (!haystack) return null;
