@@ -131,6 +131,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     typicalValue: { band: "HIGH", note: "Pipeline packages usually run to crores; a sub-lakh value suggests a small repair order, not a main." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
     officialDomains: [
+      "wapcos.co.in",
       "jaljeevanmission.gov.in",
       "jjm.gov.in",
       "jalshakti-ddws.gov.in",
@@ -282,6 +283,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     typicalValue: { band: "MEDIUM", note: "Only the plumbing/drainage package is addressable — never the total project value." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
     officialDomains: [
+      "wapcos.co.in",
       "cpwd.gov.in",
       "nhai.gov.in",
       "mohua.gov.in",
@@ -376,6 +378,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     typicalValue: { band: "LOW", note: "Individual orders are small; the value is in institutional volume or dealer offtake." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
     officialDomains: [
+      "wapcos.co.in",
       "jaljeevanmission.gov.in",
       "amrut.mohua.gov.in",
     ],
@@ -621,6 +624,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     typicalValue: { band: "MEDIUM", note: "Priced per metre and bought in bulk by contractors; a single JJM package covers hundreds of bores." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
     officialDomains: [
+      "wapcos.co.in",
       "jaljeevanmission.gov.in",
       "jalshakti-ddws.gov.in",
     ],
@@ -729,6 +733,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     typicalValue: { band: "HIGH", note: "Network packages run to crores; MDPE gas work additionally requires PNGRB-compliant grades." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
     officialDomains: [
+      "wapcos.co.in",
       "jaljeevanmission.gov.in",
       "jalshakti-ddws.gov.in",
       "nwda.gov.in",

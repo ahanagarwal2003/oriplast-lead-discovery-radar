@@ -42,6 +42,17 @@ describe("every engine declares its publishers", () => {
     expect(signalPack("HDPE_MDPE").officialDomains).toContain("jalshakti-ddws.gov.in");
   });
 
+  it("includes PSUs whose host the generic patterns cannot recognise", () => {
+    // WAPCOS is a central PSU under the Ministry of Jal Shakti and publishes
+    // water-project tenders — but sits on .co.in, so the generic `.gov.`
+    // patterns grade it unknown. A live run surfaced one of its tender PDFs and
+    // scored it as an unclassified source.
+    expect(signalPack("PVCO").officialDomains).toContain("wapcos.co.in");
+    expect(isEngineOfficialDomain("PVCO", "https://www.wapcos.co.in/media/docs/Tenders/t.pdf")).toBe(true);
+    // Not extended to engines whose work WAPCOS does not publish.
+    expect(isEngineOfficialDomain("PLB_DUCT", "https://www.wapcos.co.in/t.pdf")).toBe(false);
+  });
+
   it("gives duct and drainage engines their own, different publishers", () => {
     // The point of per-engine domains: a telecom duct tender is not published
     // where a roof-drainage one is.
@@ -116,7 +127,9 @@ describe("the targeted recovery search", () => {
     expect(search).not.toBeNull();
     expect(search!.query).not.toContain("site:");
     expect(search!.includeDomains.length).toBeGreaterThan(0);
-    expect(search!.includeDomains[0]).toBe("jaljeevanmission.gov.in");
+    // The engine's own publishers lead — asserted as a property rather than by
+    // naming one, so adding a publisher does not break the test.
+    expect(signalPack("PVCO").officialDomains).toContain(search!.includeDomains[0]);
   });
 
   it("puts the engine's own authorities ahead of the generic state portals", () => {

@@ -200,6 +200,17 @@ describe("account-universe sources cannot carry a live opportunity", () => {
     expect(scored.caps.map((c) => c.code)).toContain("CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY");
   });
 
+  it("does not fire on an unclassified host", () => {
+    // Found by a live run: a WAPCOS tender PDF — a Jal Shakti PSU on a .co.in
+    // domain the generic patterns do not recognise — was graded UNKNOWN and
+    // capped here as though it were a marketplace listing. "We could not
+    // classify this host" is not "we know this is a directory", and the
+    // unclassified case is held down proportionately by CAP_SINGLE_WEAK_SOURCE
+    // and Tier-4 weighting instead.
+    const scored = scoreLead(inputs([signal({ sourceRole: "UNKNOWN", sourceUrl: "https://www.wapcos.co.in/media/docs/Tenders/t.pdf" })]));
+    expect(scored.caps.map((c) => c.code)).not.toContain("CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY");
+  });
+
   it("leaves a lead with no signals alone", () => {
     // Nothing to judge is not the same as judged and found wanting; other caps
     // cover the empty case.

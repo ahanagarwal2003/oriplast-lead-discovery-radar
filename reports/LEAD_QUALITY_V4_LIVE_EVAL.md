@@ -1,6 +1,6 @@
 # Live retrieval evaluation — scoring policy v4.0.0
 
-Run at 2026-07-28T18:42:19.614Z, 93s wall clock, against live
+Run at 2026-07-29T17:46:24.506Z, 109s wall clock, against live
 Tavily, Firecrawl and Claude inside a per-campaign budget of
 `{"tavily":6,"firecrawl":6,"llm":60}`.
 
@@ -14,14 +14,14 @@ a precision figure, and none is offered below.
 | | |
 | --- | --- |
 | Campaigns | 2 |
-| Results discovered | 10 |
-| Leads scored | 2 |
-| Public-sector results kept through prequalification | 1/4 |
-| Leads reloading with an identical score and class | 2/2 |
-| LLM spend | $0.0622 |
+| Results discovered | 12 |
+| Leads scored | 4 |
+| Public-sector results kept through prequalification | 1/2 |
+| Leads reloading with an identical score and class | 4/4 |
+| LLM spend | $0.0187 |
 | Provider credits | FIRECRAWL 1, TAVILY 24 |
 
-3 public-sector result(s) were rejected — the per-campaign detail below shows whether the reason was scope or expiry rather than the issuer.
+1 public-sector result(s) were rejected — the per-campaign detail below shows whether the reason was scope or expiry rather than the issuer.
 
 **Every lead reloaded identically.** This is the P0.2 invariant, checked against real persisted rows rather than an in-memory fixture.
 
@@ -36,10 +36,10 @@ Verifies: government routing on live public-sector sources.
 
 | Stage | Count |
 | --- | ---: |
-| Stored by discovery | 5 |
-| Duplicates skipped before spend | 1 |
-| Passed prequalification | 1 |
-| Rejected at prequalification | 4 |
+| Stored by discovery | 6 |
+| Duplicates skipped before spend | 0 |
+| Passed prequalification | 3 |
+| Rejected at prequalification | 3 |
 | Public-sector issuers seen | 2 |
 | ...kept through prequalification | 1 |
 | Page extraction succeeded | 1 |
@@ -104,15 +104,15 @@ Verifies: full conversion, scoring and round-trip stability.
 
 | Stage | Count |
 | --- | ---: |
-| Stored by discovery | 5 |
-| Duplicates skipped before spend | 2 |
-| Passed prequalification | 2 |
-| Rejected at prequalification | 3 |
-| Public-sector issuers seen | 2 |
+| Stored by discovery | 6 |
+| Duplicates skipped before spend | 1 |
+| Passed prequalification | 5 |
+| Rejected at prequalification | 1 |
+| Public-sector issuers seen | 0 |
 | ...kept through prequalification | 0 |
-| Page extraction succeeded | 1 |
+| Page extraction succeeded | 3 |
 | Page extraction failed | 0 |
-| Converted to scored leads | 1 |
+| Converted to scored leads | 3 |
 | Conversion failed | 0 |
 
 
@@ -125,9 +125,9 @@ Verifies: full conversion, scoring and round-trip stability.
 | Tier B — qualified opportunity | 0 |
 | Strategic account to qualify | 0 |
 | Watchlist signal | 1 |
-| Research only | 0 |
-| Rejected | 0 |
-| Evidence-uplift queue | 1 |
+| Research only | 1 |
+| Rejected | 1 |
+| Evidence-uplift queue | 2 |
 
 Zero Tier A is a legitimate result rather than a failure: genuine opportunity supply varies, and the gate detail below says which verification stage each lead stopped at.
 
@@ -137,12 +137,20 @@ _No official candidates considered — no lead in this run cleared the verificat
 
 ### Round-trip stability
 
-1/1 identical on reload.
+3/3 identical on reload.
 
-- **India's Semiconductor Manufacturing Expansion Gains Momentum with 12 Approved Facilities** — WATCHLIST_SIGNAL (34)
-  - Failed gates: GATE_CURRENT_TRIGGER, GATE_CREDIBLE_EVIDENCE, GATE_COMMERCIAL_ROUTE, GATE_CONCRETE_ACTION, GATE_NO_DISQUALIFIER
-  - Caps: CAP_NO_ACTION_ROUTE
-  - Next action: No route yet. Next research step: India's Semiconductor Manufacturing Expansion Gains Momentum with 12 Approved Facilities MEP contractor appointed plumbing package.
+- **WAP/CMU** — WATCHLIST_SIGNAL (53)
+  - Failed gates: GATE_CURRENT_TRIGGER, GATE_CREDIBLE_EVIDENCE, GATE_CONCRETE_ACTION, GATE_NO_DISQUALIFIER
+  - Caps: none
+  - Next action: Send WAP/CMU a quotation for the identified scope and confirm the procurement timeline.
+- **OFFICE OF THE DISTRICT JUDGE, MALKANGIRI AT/P.O./DIST.–MALKANGIRI, ODISHA** — RESEARCH_ONLY (31)
+  - Failed gates: GATE_PRODUCT_FIT, GATE_CONCRETE_ACTION
+  - Caps: CAP_UNKNOWN_SIGNAL_DATE, CAP_NO_PRODUCT_EVIDENCE
+  - Next action: Rejected at quality-review audit
+- **Latest Government Tenders in India** — REJECTED (16)
+  - Failed gates: GATE_NAMED_ENTITY, GATE_FRESHNESS, GATE_CREDIBLE_EVIDENCE, GATE_COMMERCIAL_ROUTE, GATE_CONCRETE_ACTION
+  - Caps: CAP_UNKNOWN_SIGNAL_DATE, CAP_SINGLE_WEAK_SOURCE, CAP_NO_ACTION_ROUTE
+  - Next action: No route yet. Next research step: Latest Government Tenders in India MEP contractor appointed plumbing package.
 
 ### Credit reservations
 
@@ -169,11 +177,11 @@ produce a dollar figure that is mostly credit counts.
 
 | Provider | Calls | Cost | Unit |
 | --- | ---: | ---: | --- |
-| FIRECRAWL | 2 | 1 | provider credits |
-| LLM | 12 | $0.0622 | USD |
+| FIRECRAWL | 4 | 1 | provider credits |
+| LLM | 17 | $0.0187 | USD |
 | TAVILY | 12 | 24 | provider credits |
 
-LLM spend for the whole run: **$0.0622**, i.e. $0.0311 of model cost per scored lead.
+LLM spend for the whole run: **$0.0187**, i.e. $0.0047 of model cost per scored lead.
 Tavily and Firecrawl dollar cost depends on the plan and is not derivable from
 the credit count, so it is not asserted here.
 

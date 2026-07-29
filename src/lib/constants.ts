@@ -758,6 +758,23 @@ export function isAccountUniverseRole(role: SourceRole | null | undefined): bool
   return SOURCE_ROLE_CAPABILITY[role]?.provesIntent === "NO";
 }
 
+/**
+ * Roles POSITIVELY identified as account-universe sources.
+ *
+ * Deliberately excludes UNKNOWN, which is a different statement: "we could not
+ * classify this host" is not "we know this is a directory". A live run made the
+ * difference concrete — a WAPCOS tender PDF (a Jal Shakti PSU, on a `.co.in`
+ * host the generic patterns do not recognise) was graded UNKNOWN and capped as
+ * though it were a marketplace listing.
+ *
+ * An unclassified source is already handled, and more proportionately, by
+ * CAP_SINGLE_WEAK_SOURCE and by its Tier-4 weighting. Conflating the two makes
+ * the cap punish the wrong thing.
+ */
+export function isKnownAccountUniverseRole(role: SourceRole | null | undefined): boolean {
+  return role === "DIRECTORY" || role === "MARKETPLACE" || role === "AGGREGATOR";
+}
+
 export const QUERY_VARIANT_CLASS_LABELS: Record<QueryVariantClass, string> = {
   ANNOUNCEMENT: "Project announcement",
   APPROVAL: "Approval / clearance",

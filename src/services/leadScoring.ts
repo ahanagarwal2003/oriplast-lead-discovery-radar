@@ -18,7 +18,7 @@ import {
   PRIORITY_STATES,
   PRIORITY_EXPORT_COUNTRIES,
   assessSource,
-  isAccountUniverseRole,
+  isKnownAccountUniverseRole,
   type SourceRole,
 } from "@/lib/constants";
 import { engineConfig, PACKAGE_ACTIVE_STAGES, type EngineScoreInputs } from "@/lib/engines";
@@ -705,12 +705,19 @@ function evaluateCaps(inputs: LeadQualificationInputs, intent: number, evidenceC
     add("CAP_LOW_EVIDENCE_CONFIDENCE", `Evidence confidence ${evidenceConfidence.toFixed(2)} is below the Tier-A floor of ${DEFAULT_POLICY.tierA.evidenceConfidence}.`);
   }
 
-  // Every source is an account-universe source. Asked by ROLE rather than by
-  // signal type, because the signal type is the extractor's opinion and the role
-  // is the source's nature: a directory cannot establish a procurement event
-  // however the page was labelled. This is the structural half of "never allow
-  // target-account evidence alone to become a live Tier-A opportunity".
-  if (signals.length > 0 && signals.every((s) => isAccountUniverseRole(s.sourceRole ?? assessSource(s.sourceUrl).role))) {
+  // Every source is a KNOWN account-universe source. Asked by ROLE rather than
+  // by signal type, because the signal type is the extractor's opinion and the
+  // role is the source's nature: a directory cannot establish a procurement
+  // event however the page was labelled. This is the structural half of "never
+  // allow target-account evidence alone to become a live Tier-A opportunity".
+  //
+  // "Known" is load-bearing. An UNKNOWN host is not a directory — it is a host
+  // this system could not classify, and a live run showed the difference: a
+  // WAPCOS tender PDF, from a Jal Shakti PSU on a .co.in domain, was graded
+  // UNKNOWN and capped here as though it were a marketplace listing. Unclassified
+  // sources are held down by CAP_SINGLE_WEAK_SOURCE and their Tier-4 weighting,
+  // which is the proportionate answer.
+  if (signals.length > 0 && signals.every((s) => isKnownAccountUniverseRole(s.sourceRole ?? assessSource(s.sourceUrl).role))) {
     const roles = [...new Set(signals.map((s) => s.sourceRole ?? assessSource(s.sourceUrl).role))];
     add(
       "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY",
