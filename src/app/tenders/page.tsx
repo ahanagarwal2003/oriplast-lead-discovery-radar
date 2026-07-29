@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { PageTitle, Table, Td } from "@/components/Table";
-import { ActionButton } from "@/components/ActionButton";
+import { PromoteTenderButton } from "@/components/PromoteTenderButton";
 import { TenderSyncForm, type TenderSourceView } from "@/components/TenderSyncForm";
 import { TENDER_SOURCES, effectiveAcquisition } from "@/services/tenderPortal";
 import { LEAD_ENGINE_LABELS, type LeadEngineType } from "@/lib/constants";
@@ -52,7 +52,7 @@ export default async function TendersPage({ searchParams }: { searchParams: Prom
     }
   };
 
-  const [notices, counts, lastRun] = await Promise.all([
+  const [notices, counts, lastRun, users] = await Promise.all([
     prisma.tenderNotice.findMany({
       where: whereFor(filter),
       orderBy: [{ closingDate: "asc" }, { fetchedAt: "desc" }],
@@ -60,7 +60,12 @@ export default async function TendersPage({ searchParams }: { searchParams: Prom
     }),
     Promise.all(FILTER_ORDER.map(async (k) => [k, await prisma.tenderNotice.count({ where: whereFor(k) })] as const)),
     prisma.tenderSyncRun.findFirst({ orderBy: { startedAt: "desc" } }),
+    // Promotion requires naming an owner. Offering the real accounts keeps it a
+    // person who can be handed the work rather than a free-text label.
+    prisma.appUser.findMany({ where: { active: true }, select: { email: true }, orderBy: { email: "asc" } }),
   ]);
+
+  const owners = users.map((u) => u.email);
 
   const countFor = (k: FilterKey) => counts.find(([key]) => key === k)?.[1] ?? 0;
 
@@ -158,7 +163,7 @@ export default async function TendersPage({ searchParams }: { searchParams: Prom
                     View lead
                   </Link>
                 ) : t.relevant ? (
-                  <ActionButton url={`/api/tenders/${t.id}/promote`} label="Promote → Lead" variant="success" small />
+                  <PromoteTenderButton tenderId={t.id} owners={owners} />
                 ) : (
                   <span className="text-[11px] text-slate-400">not matched</span>
                 )}

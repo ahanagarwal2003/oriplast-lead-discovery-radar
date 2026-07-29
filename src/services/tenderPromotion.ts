@@ -153,8 +153,50 @@ export async function previewTenderScore(tenderId: string) {
   return scoreLead(tenderScoringInputs({ ...notice, sourceKey: notice.sourceKey }));
 }
 
-export async function promoteTenderToLead(tenderId: string, opts?: { accessedDate?: string }): Promise<PromoteResult> {
-  const accessedDate = opts?.accessedDate ?? new Date().toISOString().slice(0, 10);
+/**
+ * Promote a tender notice into a scored lead.
+ *
+ * `owner` is required, not defaulted.
+ *
+ * Be precise about what it buys, because it is easy to overstate:
+ * GATE_CONCRETE_ACTION is `isEntitySpecific && text && (owner || dueDate)` —
+ * owner OR deadline. A tender always has a closing date, so on this path the
+ * gate is already clear and the owner adds only the `assignedOwnerAndChannel`
+ * sub-score: 10 of Actionability's 100, weighted 0.25, so roughly two points.
+ *
+ * It is required regardless. Most opportunities are not tenders and carry no
+ * deadline, and there the owner is the only half of that condition available.
+ * And a lead nobody owns is not actionable whatever it scores — the audit's
+ * actionability anchors ask for an assigned sales owner by name.
+ *
+ * Defaulting it to the acting user would satisfy both without anyone accepting
+ * the work, which is the kind of unearned pass this rebuild exists to remove.
+ */
+export async function promoteTenderToLead(
+  tenderId: string,
+  opts: { owner: string; accessedDate?: string }
+): Promise<PromoteResult> {
+  const accessedDate = opts.accessedDate ?? new Date().toISOString().slice(0, 10);
+
+  const owner = (opts.owner ?? "").trim();
+  if (!owner) {
+    return { ok: false, error: "An owner is required to promote a tender — a lead nobody owns is not actionable, and the concrete-action gate will refuse it." };
+  }
+
+  // Match against real accounts where any exist, so the owner is a person who
+  // can be handed the work rather than a free-text label that drifts. A fresh
+  // install with no users yet accepts any non-empty string.
+  const users = await prisma.appUser.findMany({ where: { active: true }, select: { email: true, name: true } });
+  if (users.length > 0) {
+    const match = users.find((u) => u.email.toLowerCase() === owner.toLowerCase() || u.name.toLowerCase() === owner.toLowerCase());
+    if (!match) {
+      return {
+        ok: false,
+        error: `"${owner}" is not an active user. Choose one of: ${users.map((u) => u.email).join(", ")}.`,
+      };
+    }
+  }
+
   const notice = await prisma.tenderNotice.findUnique({ where: { id: tenderId } });
   if (!notice) return { ok: false, error: "Tender not found." };
   if (notice.leadId) return { ok: false, error: "This tender has already been promoted to a lead." };
@@ -186,7 +228,7 @@ export async function promoteTenderToLead(tenderId: string, opts?: { accessedDat
     action: {
       text: route.action,
       isEntitySpecific: route.type !== "NONE" && isEntitySpecificAction(route.action, notice.authority ?? notice.title),
-      owner: null,
+      owner,
       channel: route.type,
       dueDate: notice.closingDate,
       requiredDocuments: route.requiredDocuments,
