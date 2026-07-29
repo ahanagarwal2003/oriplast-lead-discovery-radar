@@ -527,6 +527,53 @@ export function sourceTierForUrl(
   return { tier: a.tier, baseReliability: a.baseReliability };
 }
 
+/**
+ * Domains belonging to pipe manufacturers who compete with Ori-Plast.
+ *
+ * A live target-account probe returned four results and every one was a
+ * competitor: Finolex's dealer locator, Apollo's Odisha SEO page, Prince Pipes.
+ * Two were prequalified and would have spent extraction credit. Search
+ * "Odisha PVC pipe dealer" and manufacturers rank first, because they invest in
+ * ranking for exactly those terms; the dealers themselves rarely have sites
+ * that rank at all.
+ *
+ * Every domain verified to resolve. The stakes are the reverse of
+ * `officialDomains`: a wrong entry here REJECTS a real buyer, so anything that
+ * did not resolve was left out rather than guessed. `jains.com`, `dutron.com`
+ * and `prakashpipes.com` were dropped on that basis.
+ *
+ * Note this blocks the manufacturer's own site — not pages that merely mention
+ * the brand. A PHED approved-make list naming Supreme and Astral is one of the
+ * strongest buying signals there is, and must never be caught by this.
+ */
+export const COMPETITOR_DOMAINS = [
+  "finolexpipes.com",
+  "apollopipes.com",
+  "princeswr.com",
+  "astralpipes.com",
+  "supreme.co.in",
+  "ashirvadpipes.com",
+  "captainpipes.com",
+  "kisangroup.com",
+  // Added after a second live probe surfaced them in place of the first three.
+  // That is the point worth noting: this list cannot be completed. India has
+  // hundreds of pipe manufacturers, and general web search for "PVC pipe dealer
+  // <state>" is saturated with them — three of five results in the second probe
+  // were manufacturers not on this list. The list stops the known offenders
+  // cheaply; it is not a substitute for a better channel.
+  "kingpipe.in",
+  "fusionpipes.com",
+  "sudhakarind.com",
+] as const;
+
+/** Is this URL the website of a competing pipe manufacturer? */
+export function isCompetitorDomain(url: string | null | undefined): boolean {
+  if (!url?.trim()) return false;
+  const host = registrableDomain(url);
+  if (!host) return false;
+  return COMPETITOR_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
+}
+
 /** Registrable domain, for grouping signals that share an origin. */
 export function registrableDomain(url: string | null | undefined): string | null {
   if (!url || !url.trim()) return null;

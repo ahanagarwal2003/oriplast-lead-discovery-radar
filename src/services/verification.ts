@@ -3,7 +3,7 @@
 
 import { engineConfig } from "@/lib/engines";
 import { matchesCompetitorTerms, matchesHighIntent, signalPack, GENERIC_NEGATIVES } from "@/lib/signalPacks";
-import { assessSource } from "@/lib/constants";
+import { assessSource, isCompetitorDomain } from "@/lib/constants";
 
 /**
  * Whole-word match.
@@ -72,6 +72,20 @@ export function prequalifyResult(input: {
 
   if (JUNK_DOMAINS.some((d) => url.includes(d)) || JUNK_CONTENT.some((s) => text.includes(s))) {
     return { disposition: "REJECTED", reasons: ["Social/lifestyle/blog content — not a demand source"] };
+  }
+
+  // A competing manufacturer's own website, rejected on the domain before any
+  // paid step. The keyword seller filter below misses these: a page titled
+  // "PVC Pipe Manufacturers in Odisha" reads like a market listing, and one
+  // titled "Find Authorized Finolex Dealers" reads like a dealer directory.
+  // Both were prequalified in a live probe and would have spent extraction
+  // credit on a competitor.
+  //
+  // Matched on the registrable domain only. A page that MENTIONS Supreme or
+  // Astral is not a competitor page — a PHED approved-make list naming them is
+  // among the strongest buying signals there is.
+  if (isCompetitorDomain(input.url)) {
+    return { disposition: "REJECTED", reasons: ["Competing manufacturer's own website — sells these products, does not buy them"] };
   }
   // An official portal is never a seller. Assam's Jal Jeevan Mission tender page
   // was being rejected as a "seller page" because its snippet read "notice

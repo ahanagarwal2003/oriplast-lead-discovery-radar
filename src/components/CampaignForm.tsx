@@ -70,6 +70,18 @@ export function CampaignForm() {
         </select>
       </label>
       <label className="text-xs text-slate-600">
+        Discovery mode
+        <select name="discoveryMode" className={inputCls} defaultValue="OPPORTUNITY">
+          <option value="OPPORTUNITY">Opportunity — find a current buying event</option>
+          <option value="TARGET_ACCOUNT">Target account — find organisations to qualify</option>
+          <option value="BOTH">Both (every class this engine declares)</option>
+        </select>
+        <span className="mt-0.5 block text-[10px] font-normal text-slate-400">
+          Target-account results are canvassing targets, not live opportunities — they are
+          scored as strategic accounts and never promoted to Tier A on their own.
+        </span>
+      </label>
+      <label className="text-xs text-slate-600">
         Geographies (comma-separated)
         <input name="geographies" required className={inputCls} placeholder="e.g. Odisha, West Bengal" />
       </label>
