@@ -57,7 +57,22 @@ export const TENDER_SOURCES: TenderSourceDef[] = [
     key: "DATA_GOV_IN",
     label: "data.gov.in — Open Government Data",
     acquisition: "LIVE_API",
-    note: "Official REST API. Requires a free API key from data.gov.in. Coverage depends on which procurement datasets the publishing ministry keeps current — some are archival rather than live.",
+    // Checked against the live catalog on 2026-07-29 with a valid key, because
+    // the earlier wording ("coverage depends on which datasets the ministry
+    // keeps current") read as though live tenders were merely patchy. They are
+    // not there at all. Of 285,830 resources: "tender" returns six Tender
+    // COCONUT price series, "NIT" returns National Institutes of Technology
+    // faculty, "bid" returns census data for Bid district, and the 242
+    // "procurement" datasets are closed-year statistics — Assam Public
+    // Procurement Data 2017-18, coarsegrain procurement, defence procurement
+    // share. None carries a reference number or a closing date, so none can
+    // clear GATE_CURRENT_TRIGGER or GATE_FRESHNESS.
+    //
+    // data.gov.in is a STATISTICS portal. Live NITs are published by CPPP and
+    // the state NIC instances below, which is why those are the productive
+    // sources despite being manual imports. Keep this adapter for the market,
+    // price and infrastructure datasets it genuinely serves.
+    note: "Official REST API, and the key works — but the catalog carries statistical datasets, not live tender notices. Verified 2026-07-29: no procurement dataset here has a tender reference or closing date. For live NITs use the CPPP or state NIC import below.",
     envVar: "DATA_GOV_IN_API_KEY",
     homepage: "https://data.gov.in",
   },
