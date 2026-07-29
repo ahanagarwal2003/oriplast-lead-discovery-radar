@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { PageTitle, SectionTitle, Table, Td } from "@/components/Table";
+import { DISCOVERY_PATHS, ACQUISITION_METHOD_LABELS } from "@/services/rawSignal";
 import { KpiCard } from "@/components/KpiCard";
 import { authStatus } from "@/lib/auth";
 import { prisma as db } from "@/lib/prisma";
@@ -98,6 +99,32 @@ export default async function GovernancePage() {
       <p className="mt-2 text-xs text-slate-400">
         LinkedIn is never scraped automatically; visitor event data requires explicit consent; directory/collector records carry a provenance row. Opted-out contacts are suppressed from outreach.
       </p>
+
+      <SectionTitle>How each discovery path obtains data</SectionTitle>
+      <p className="mb-2 max-w-3xl text-xs text-slate-500">
+        Declared per path, so the distinction between a live integration and a file a
+        person exported is stated rather than implied. &ldquo;Strongest evidence&rdquo; is the most a
+        signal from that path can support: an account-universe source names an organisation
+        and can never establish that it is buying.
+      </p>
+      <Table headers={["Path", "How obtained", "Strongest evidence", "Basis"]}>
+        {DISCOVERY_PATHS.map((p) => (
+          <tr key={p.platform} className="hover:bg-slate-50">
+            <Td className="text-xs font-medium">
+              {p.label}
+              <div className="text-[10px] font-normal text-slate-400">{p.note}</div>
+            </Td>
+            <Td className="text-xs whitespace-nowrap">
+              {ACQUISITION_METHOD_LABELS[p.acquisition]}
+              {p.acquisition === "IMPORTED" && (
+                <div className="text-[10px] text-amber-600">not automated</div>
+              )}
+            </Td>
+            <Td className="text-xs whitespace-nowrap">{p.strongestEvidence.replace(/_/g, " ").toLowerCase()}</Td>
+            <Td className="max-w-64 text-[10px] text-slate-500">{p.compliance.basis}</Td>
+          </tr>
+        ))}
+      </Table>
     </div>
   );
 }
