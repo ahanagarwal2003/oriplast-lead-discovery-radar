@@ -97,6 +97,29 @@ export function assessExtractedText(text: string, pageCount: number): { usable: 
 }
 
 /**
+ * Run a parse with pdf.js's font warnings suppressed.
+ *
+ * pdf.js writes straight to `console.warn` for every embedded font it cannot
+ * substitute and every unsupported operator. Indian government tender PDFs are
+ * built in Word with custom-encoded Calibri and Wingdings, so one document emits
+ * dozens of lines — enough to bury the progress output of a fourteen-engine
+ * evaluation, and to make a clean run look like a failing one.
+ *
+ * Only the noise is dropped. A parse that genuinely fails still throws and is
+ * still reported, and the extraction-quality check downstream is what decides
+ * whether the text is usable — that judgement never depended on these warnings.
+ */
+async function withQuietWarnings<T>(fn: () => Promise<T>): Promise<T> {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    return await fn();
+  } finally {
+    console.warn = warn;
+  }
+}
+
+/**
  * Fetch a PDF and return its text.
  *
  * Never throws: an unreachable host, a wrong content type and an image-only
@@ -155,7 +178,7 @@ export async function extractPdfFromUrl(url: string): Promise<ConnectorResult<Ex
   let pageCount: number;
   try {
     const document = await getDocumentProxy(bytes);
-    const extracted = await extractText(document, { mergePages: true });
+    const extracted = await withQuietWarnings(() => extractText(document, { mergePages: true }));
     pageCount = extracted.totalPages;
     text = Array.isArray(extracted.text) ? extracted.text.join("\n") : extracted.text;
   } catch (e) {

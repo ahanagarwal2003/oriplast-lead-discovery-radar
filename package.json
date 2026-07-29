@@ -14,7 +14,8 @@
     "build:ci": "next build --turbopack",
     "verify": "npm run typecheck && npm run lint && npm test",
     "benchmark:label": "tsx scripts/label-benchmark.ts",
-    "eval:live": "NODE_EXTRA_CA_CERTS=./certs/node-ca-bundle.pem tsx scripts/live-eval.ts"
+    "eval:live": "NODE_EXTRA_CA_CERTS=./certs/node-ca-bundle.pem tsx scripts/live-eval.ts",
+    "eval:engines": "NODE_EXTRA_CA_CERTS=./certs/node-ca-bundle.pem tsx scripts/engine-eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",
