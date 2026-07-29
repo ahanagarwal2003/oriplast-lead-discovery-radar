@@ -65,11 +65,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Every advisory is reported. The build fails on CRITICAL only, because
-      # the four remaining high/moderate advisories are transitive, have no
-      # non-breaking fix, and were each assessed as unreachable in this app —
-      # see SECURITY.md, which lists them rather than suppressing them. A
-      # permanently red gate teaches people to ignore the gate.
+      # Every advisory is reported. The build fails on CRITICAL only: a gate
+      # that goes red for a transitive advisory with no non-breaking fix teaches
+      # people to ignore the gate. Anything left open is assessed in SECURITY.md
+      # rather than suppressed. The tree is currently clean — `npm audit` finds
+      # nothing at any level — so the reporting step exists to catch drift.
       - name: Audit (report everything)
         run: npm audit --audit-level=low || true
       - name: Audit (fail on critical)
