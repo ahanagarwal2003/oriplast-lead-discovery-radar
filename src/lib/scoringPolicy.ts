@@ -213,6 +213,7 @@ export const CAP_CODES = [
   "CAP_SUSPECTED_COMPETITOR",
   "CAP_DUPLICATE_OPPORTUNITY",
   "CAP_LOW_EVIDENCE_CONFIDENCE",
+  "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY",
 ] as const;
 export type CapCode = (typeof CAP_CODES)[number];
 
@@ -306,6 +307,24 @@ export const CAP_RULES: Record<CapCode, CapRule> = {
     maxScore: 59,
     maxClass: "TIER_B_QUALIFIED_OPPORTUNITY",
     label: "Evidence confidence below the Tier-A floor",
+  },
+  /**
+   * Every source is an account-universe source: a directory, a marketplace, an
+   * aggregator, or an unclassified page.
+   *
+   * The distinction this enforces is the audit's core discovery principle —
+   * target-account evidence must never become a live opportunity. It was
+   * previously enforced only by SIGNAL TYPE, via
+   * CAP_PRODUCT_LISTING_NO_DEMAND, which meant an extractor that labelled a
+   * directory page PROCUREMENT_NOTICE walked straight past it. Nothing asked
+   * whether a directory can establish a procurement event at all. It cannot,
+   * whatever the page is labelled.
+   */
+  CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY: {
+    code: "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY",
+    maxScore: 35,
+    maxClass: "STRATEGIC_ACCOUNT_TO_QUALIFY",
+    label: "Only directory, marketplace or aggregator sources — account universe, not demand",
   },
 };
 

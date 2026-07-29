@@ -8,24 +8,7 @@ import { engineConfig } from "@/lib/engines";
 import { generateQueryVariantsLLM } from "./llmInference";
 import { buildQueriesForEngine } from "./queryBuilder";
 import { validateQuery } from "./queryValidator";
-
-/**
- * Variant classes that hunt for a buying EVENT rather than an organisation.
- * Only these require an intent term: target-account discovery legitimately
- * searches for companies with no trigger, and forcing "tender" into those
- * queries would find the wrong thing and then score it as demand.
- */
-const OPPORTUNITY_CLASSES = [
-  "TENDER",
-  "ANNOUNCEMENT",
-  "APPROVAL",
-  "CONTRACTOR_AWARD",
-  "CONSULTANT_APPOINTMENT",
-  "CONSTRUCTION_PROGRESS",
-  "ROOFING_MEP",
-  "EXPANSION",
-  "IMPORT_SIGNAL",
-];
+import { discoveryModeFor } from "@/lib/constants";
 
 export function substituteRunTimePlaceholders(query: string, now = new Date()): string {
   return query.replace(/\{year\}/g, String(now.getFullYear()));
@@ -63,7 +46,7 @@ export async function generateVariantsForCampaign(campaignId: string) {
         productCategory: campaign.productCategory,
         variantClass: q.variantClass,
         source: "TEMPLATE",
-        intentRequired: OPPORTUNITY_CLASSES.includes(q.variantClass),
+        intentRequired: discoveryModeFor(q.variantClass) === "OPPORTUNITY",
       });
       if (!validated.ok) continue;
 
@@ -73,6 +56,7 @@ export async function generateVariantsForCampaign(campaignId: string) {
         engineType: campaign.engineType,
         productCategory: campaign.productCategory,
         querySource: validated.source,
+        discoveryMode: discoveryModeFor(q.variantClass),
         validationChanges: JSON.stringify(validated.changes),
       };
       await prisma.campaignQueryVariant.upsert({
@@ -140,7 +124,7 @@ export async function generateVariantsForCampaignLLM(campaignId: string) {
         productCategory: campaign.productCategory,
         variantClass,
         source: llmQuery ? "LLM" : "TEMPLATE",
-        intentRequired: OPPORTUNITY_CLASSES.includes(variantClass),
+        intentRequired: discoveryModeFor(variantClass) === "OPPORTUNITY",
       });
 
       if (!validated.ok) {
@@ -154,6 +138,7 @@ export async function generateVariantsForCampaignLLM(campaignId: string) {
         engineType: campaign.engineType,
         productCategory: campaign.productCategory,
         querySource: validated.source,
+        discoveryMode: discoveryModeFor(variantClass),
         validationChanges: JSON.stringify(validated.changes),
       };
       await prisma.campaignQueryVariant.upsert({

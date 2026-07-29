@@ -625,6 +625,139 @@ export const QUERY_VARIANT_CLASSES = [
 ] as const;
 export type QueryVariantClass = (typeof QUERY_VARIANT_CLASSES)[number];
 
+// ------------------------------------------------------- discovery modes
+//
+// The audit's core discovery principle: two separate modes, never conflated.
+//
+//   OPPORTUNITY     — find a current buying EVENT. A tender, an award with an
+//                     open package, a vendor-registration window, a shipment.
+//   TARGET_ACCOUNT  — find structurally attractive ORGANISATIONS to qualify or
+//                     canvass. A distributor, a stockist, an EPC contractor.
+//
+// Both are worth searching for. What must never happen is target-account
+// evidence becoming a live opportunity: "this company sells pipes" is not "this
+// company is buying pipes". That single conflation is what put dealer catalogue
+// pages in the 90s in the original workbooks.
+//
+// The mode is a property of the QUERY, because it decides what the query is
+// allowed to omit. An opportunity query with no intent term finds companies; a
+// target-account query forced to carry "tender" finds the wrong companies.
+
+export const DISCOVERY_MODES = ["OPPORTUNITY", "TARGET_ACCOUNT"] as const;
+export type DiscoveryMode = (typeof DISCOVERY_MODES)[number];
+
+export const DISCOVERY_MODE_LABELS: Record<DiscoveryMode, string> = {
+  OPPORTUNITY: "Opportunity — a current buying event",
+  TARGET_ACCOUNT: "Target account — an organisation to qualify",
+};
+
+/**
+ * Which mode each variant class searches in.
+ *
+ * PRODUCT_LISTING, DISTRIBUTOR_BRANDS and HISTORICAL look for organisations and
+ * past behaviour, not live demand. HIRING is deliberately TARGET_ACCOUNT too: a
+ * job advert says a company is growing, which is an account signal, not a
+ * purchase — treating it as intent is exactly the inference the audit rejects.
+ */
+export const DISCOVERY_MODE_BY_VARIANT_CLASS: Record<QueryVariantClass, DiscoveryMode> = {
+  ANNOUNCEMENT: "OPPORTUNITY",
+  APPROVAL: "OPPORTUNITY",
+  CONSULTANT_APPOINTMENT: "OPPORTUNITY",
+  CONTRACTOR_AWARD: "OPPORTUNITY",
+  CONSTRUCTION_PROGRESS: "OPPORTUNITY",
+  ROOFING_MEP: "OPPORTUNITY",
+  PROCUREMENT: "OPPORTUNITY",
+  VENDOR_REGISTRATION: "OPPORTUNITY",
+  EXPANSION: "OPPORTUNITY",
+  MAINTENANCE: "OPPORTUNITY",
+  HIRING: "TARGET_ACCOUNT",
+  HISTORICAL: "TARGET_ACCOUNT",
+  PRODUCT_LISTING: "TARGET_ACCOUNT",
+  DISTRIBUTOR_BRANDS: "TARGET_ACCOUNT",
+};
+
+export function discoveryModeFor(variantClass: string | null | undefined): DiscoveryMode {
+  const mode = DISCOVERY_MODE_BY_VARIANT_CLASS[variantClass as QueryVariantClass];
+  // An unrecognised class is treated as opportunity discovery, so a new class
+  // must earn its intent terms rather than silently skipping them.
+  return mode ?? "OPPORTUNITY";
+}
+
+// ------------------------------------------------- source role capability
+//
+// The audit's source table, encoded: what each family of source is FOR, and
+// whether it can independently prove a live buying intent.
+//
+// This exists because the question was previously answered incidentally — by
+// which signal type an extractor happened to assign. A directory page whose
+// extraction labelled it PROCUREMENT_NOTICE slipped through, because nothing
+// asked whether a directory can prove a procurement event at all. It cannot.
+
+export type IntentCapability = "YES" | "CONDITIONAL" | "NO";
+
+export interface SourceRoleCapability {
+  /** What this family of source is legitimately used for. */
+  use: string;
+  /** Can it, on its own, establish that someone is buying now? */
+  provesIntent: IntentCapability;
+  /** When CONDITIONAL, what has to also be true. */
+  condition?: string;
+}
+
+export const SOURCE_ROLE_CAPABILITY: Record<SourceRole, SourceRoleCapability> = {
+  OFFICIAL: {
+    use: "Opportunity evidence — official tender, NIT, BOQ, RFQ or award",
+    provesIntent: "YES",
+  },
+  PROJECT_OWNER: {
+    use: "Opportunity or route evidence — the buyer's or owner's own procurement page",
+    provesIntent: "YES",
+  },
+  TRADE_PRESS: {
+    use: "Discovery and corroboration",
+    provesIntent: "CONDITIONAL",
+    condition: "must establish an addressable scope and a procurement stage, not merely that a project exists",
+  },
+  AGGREGATOR: {
+    use: "Discovery only",
+    provesIntent: "NO",
+  },
+  DIRECTORY: {
+    use: "Account universe and contact route",
+    provesIntent: "NO",
+  },
+  MARKETPLACE: {
+    use: "Account universe and contact route",
+    provesIntent: "NO",
+  },
+  SOCIAL: {
+    use: "Discovery and corroboration",
+    provesIntent: "CONDITIONAL",
+    condition: "only an explicit, verified buyer request counts",
+  },
+  DOC_HOST: {
+    use: "Carries a document whose authority depends on who published it",
+    provesIntent: "CONDITIONAL",
+    condition: "the document's issuing authority must be established independently of the host",
+  },
+  UNKNOWN: {
+    use: "Unclassified — treated as unable to support a claim",
+    provesIntent: "NO",
+  },
+};
+
+/** Roles that can never, alone, establish that someone is buying. */
+export function canProveIntentAlone(role: SourceRole | null | undefined): boolean {
+  if (!role) return false;
+  return SOURCE_ROLE_CAPABILITY[role]?.provesIntent === "YES";
+}
+
+/** Roles whose entire contribution is account universe or contact route. */
+export function isAccountUniverseRole(role: SourceRole | null | undefined): boolean {
+  if (!role) return true;
+  return SOURCE_ROLE_CAPABILITY[role]?.provesIntent === "NO";
+}
+
 export const QUERY_VARIANT_CLASS_LABELS: Record<QueryVariantClass, string> = {
   ANNOUNCEMENT: "Project announcement",
   APPROVAL: "Approval / clearance",

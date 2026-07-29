@@ -78,6 +78,11 @@ model CampaignQueryVariant {
   /// TEMPLATE | LLM | CAMPAIGN_TEMPLATE — who authored it. Retrieval yield can
   /// then be attributed to query provenance rather than guessed at.
   querySource     String?
+  /// OPPORTUNITY (hunting a buying event) | TARGET_ACCOUNT (hunting an
+  /// organisation). Recorded because the two must never be judged by the same
+  /// yardstick: a target-account query is not failing when it returns no
+  /// tenders, and its results must not be scored as demand.
+  discoveryMode   String?
   /// JSON string[] of normalisations the validator applied.
   validationChanges String?
 
