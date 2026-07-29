@@ -41,6 +41,15 @@ export async function tavilySearch(params: {
   // News-recency mode for announcement/award/progress variant classes:
   // fresher results, news-indexed sources.
   recentNews?: boolean;
+  /**
+   * Restrict results to these hosts. Used by Stage-B official-source recovery
+   * to search the issuing authority's own site rather than the open web.
+   *
+   * A parameter rather than a `site:` prefix in the query text — the backend
+   * takes this as a filter, whereas `site:` would be matched as literal words
+   * and quietly return nothing.
+   */
+  includeDomains?: string[];
 }): Promise<ConnectorResult<TavilyResult[]>> {
   if (isMocked("TAVILY")) {
     // Rank fixtures by query-term overlap so different campaigns/variants get
@@ -80,6 +89,7 @@ export async function tavilySearch(params: {
       max_results: Math.min(params.maxResults, 20),
       include_answer: false,
       exclude_domains: EXCLUDED_DOMAINS,
+      ...(params.includeDomains?.length ? { include_domains: params.includeDomains } : {}),
       ...(params.recentNews ? { topic: "news", days: 90 } : {}),
     },
     requestSummary: params.query,

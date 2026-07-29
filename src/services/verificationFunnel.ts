@@ -13,7 +13,7 @@
 // plausibly reach Tier A/B, and every call is budget-gated.
 
 import { assessSource, registrableDomain, type SourceRole } from "@/lib/constants";
-import { verificationQueriesFor, signalPack } from "@/lib/signalPacks";
+import { verificationQueriesFor, signalPack, officialSourceSearchFor, isEngineOfficialDomain } from "@/lib/signalPacks";
 import { tavilySearch } from "./tavily";
 import { checkCampaignBudget } from "./creditControl";
 import { matchProducts } from "./productMatching";
@@ -145,7 +145,51 @@ export async function verifyCandidate(input: VerifyCandidateInput): Promise<Cand
   const notes: string[] = [];
   let queriesRun = 0;
 
+  /** Record a search's results, grading each by source and by engine. */
+  const collect = (query: string, results: { url: string; title: string; content?: string }[]) => {
+    for (const r of results) {
+      const a = assessSource(r.url);
+      // An engine's own authority is official even when the generic host
+      // patterns miss it — `aai.aero` and `bsnl.co.in` are PSU project owners
+      // with no `.gov.` in sight, and were being graded unknown Tier 4.
+      const engineOfficial = isEngineOfficialDomain(input.engineType, r.url);
+      findings.push({
+        query,
+        url: r.url,
+        title: r.title,
+        snippet: (r.content ?? "").slice(0, 400),
+        role: engineOfficial && a.role === "UNKNOWN" ? "OFFICIAL" : a.role,
+        tier: engineOfficial && a.tier > 1 ? 1 : a.tier,
+        isSearchOrCategoryPage: a.isSearchOrCategoryPage,
+      });
+    }
+  };
+
+  // Search the issuing authority's own hosts first. The generic queries below
+  // search the open web and hope an official page ranks; this one constrains
+  // the result set to the bodies that actually publish this engine's work, so
+  // "is there an official source?" becomes "is it on the issuer's own site?".
+  const officialSearch = officialSourceSearchFor(input.engineType, input.entityName.trim());
+  if (officialSearch && queriesRun < maxQueries) {
+    const search = await tavilySearch({
+      query: officialSearch.query,
+      maxResults: 3,
+      leadType: input.leadType,
+      includeDomains: officialSearch.includeDomains,
+    });
+    queriesRun++;
+    if (search.ok) {
+      collect(officialSearch.query, search.data);
+      if (search.data.length === 0) {
+        notes.push(`No result on this engine's official hosts (${officialSearch.includeDomains.slice(0, 3).join(", ")}…).`);
+      }
+    } else {
+      notes.push(`Official-host search failed: ${search.error}`);
+    }
+  }
+
   for (const query of queries) {
+    if (queriesRun >= maxQueries) break;
     const search = await tavilySearch({ query, maxResults: 3, leadType: input.leadType });
     queriesRun++;
     if (!search.ok) {
@@ -153,18 +197,7 @@ export async function verifyCandidate(input: VerifyCandidateInput): Promise<Cand
       if (search.notConfigured) break;
       continue;
     }
-    for (const r of search.data) {
-      const a = assessSource(r.url);
-      findings.push({
-        query,
-        url: r.url,
-        title: r.title,
-        snippet: (r.content ?? "").slice(0, 400),
-        role: a.role,
-        tier: a.tier,
-        isSearchOrCategoryPage: a.isSearchOrCategoryPage,
-      });
-    }
+    collect(query, search.data);
   }
 
   // A search-results page is never confirmation, however official its host.

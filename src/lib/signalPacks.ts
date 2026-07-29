@@ -39,6 +39,20 @@ export interface SignalPack {
 
   /** Source roles that can carry a Tier-A claim for THIS engine. */
   validSourceRoles: SourceRole[];
+  /**
+   * Hosts that publish THIS engine's opportunities authoritatively — the
+   * ministry, mission, authority or PSU that actually issues the work.
+   *
+   * Two jobs. It aims Stage-B official-source recovery at the right hosts
+   * instead of hoping a generic search surfaces one; and it recognises official
+   * bodies the generic `.gov.` pattern misses, which is how a PSU project owner
+   * like `aai.aero` or `bsnl.co.in` was being graded an unknown Tier-4 source.
+   *
+   * Registrable domains only, every one verified to resolve. A wrong domain
+   * here would promote an unrelated page to Tier 1, so guesses are worse than
+   * omissions — several plausible candidates were dropped for not resolving.
+   */
+  officialDomains: string[];
   /** What must be true before a lead from this engine can be Tier A. */
   evidenceRequirements: string[];
 
@@ -103,6 +117,15 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "HIGH", note: "Pipeline packages usually run to crores; a sub-lakh value suggests a small repair order, not a main." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    officialDomains: [
+      "jaljeevanmission.gov.in",
+      "jjm.gov.in",
+      "jalshakti-ddws.gov.in",
+      "amrut.mohua.gov.in",
+      "nwda.gov.in",
+      "wbphed.gov.in",
+      "phed.rajasthan.gov.in",
+    ],
     evidenceRequirements: [
       "An official NIT, BOQ or DPR naming pressure pipe, with diameter or pressure class.",
       "A future bid deadline or a verified extension.",
@@ -147,6 +170,10 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "MEDIUM", note: "Scales with roof area. Below roughly 5,000 sqm the economics usually favour a gravity system." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    officialDomains: [
+      "aai.aero",
+      "cpwd.gov.in",
+    ],
     evidenceRequirements: [
       "A specific project with a stated or inferable roof area, not merely a large building.",
       "Roof or drainage relevance — a roofing/MEP/envelope package, not just 'construction underway'.",
@@ -194,6 +221,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "MEDIUM", note: "Judge by container volume and reorder frequency, not by a one-off shipment." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "AGGREGATOR"],
+    officialDomains: [],
     evidenceRequirements: [
       "A DATED import or shipment record, or an explicit sourcing request. An undated trade-data profile is not a trigger.",
       "The buyer's status distinguished: confirmed recent importer / historic importer / distributor with unverified imports / stockist / project supplier.",
@@ -237,6 +265,11 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "MEDIUM", note: "Only the plumbing/drainage package is addressable — never the total project value." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    officialDomains: [
+      "cpwd.gov.in",
+      "nhai.gov.in",
+      "mohua.gov.in",
+    ],
     evidenceRequirements: [
       "A specific named project with an owner or developer.",
       "Plumbing/drainage scope identified separately from total project value.",
@@ -280,6 +313,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "MEDIUM", note: "Judge on monthly offtake potential and repeat rate, not on a single order." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
+    officialDomains: [],
     evidenceRequirements: [
       "A CHANGE, not merely existence: new branch, new category, supplier search, or a won contract.",
       "Evidence the account moves relevant volume — brands carried, project list or depot footprint.",
@@ -323,6 +357,10 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "LOW", note: "Individual orders are small; the value is in institutional volume or dealer offtake." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
+    officialDomains: [
+      "jaljeevanmission.gov.in",
+      "amrut.mohua.gov.in",
+    ],
     evidenceRequirements: [
       "A building at commissioning/occupancy stage, or a stated replacement requirement.",
       "Capacity or unit count, so the order size is real rather than assumed.",
@@ -364,6 +402,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "LOW", note: "Low unit value; qualify on monthly coil volume and repeat purchase, not a single order." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
+    officialDomains: [],
     evidenceRequirements: [
       "A recurring consumption pattern or a specific contract, not just 'sells pumps'.",
       "Sizes and monthly volume indicated.",
@@ -405,6 +444,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "LOW", note: "Channel quantity scales with farm area; below ~1,000 sqm the order rarely justifies a direct sale." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    officialDomains: [],
     evidenceRequirements: [
       "A commercial-scale farm or integrator, not a hobby installation.",
       "Farm area, channel count or planned capacity stated.",
@@ -445,6 +485,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "MEDIUM", note: "Value is in sapling count. Estate-wide rollouts reach hundreds of thousands of units." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    officialDomains: [],
     evidenceRequirements: [
       "An actual planting or replanting programme with a stated area or sapling count.",
       "A planting season or tender date, since demand is seasonal.",
@@ -499,6 +540,12 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "HIGH", note: "Duct is bought by route-kilometre; a single BharatNet block can run to hundreds of km." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    officialDomains: [
+      "bsnl.co.in",
+      "dot.gov.in",
+      "ireps.gov.in",
+      "indianrailways.gov.in",
+    ],
     evidenceRequirements: [
       "A named fibre or duct package — not a general telecom expansion story.",
       "Route length or duct specification (OD, silicore) stated or inferable.",
@@ -550,6 +597,10 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "MEDIUM", note: "Priced per metre and bought in bulk by contractors; a single JJM package covers hundreds of bores." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
+    officialDomains: [
+      "jaljeevanmission.gov.in",
+      "jalshakti-ddws.gov.in",
+    ],
     evidenceRequirements: [
       "A drilling or pump package with a stated bore count, depth or pipe length.",
       "The pipe class or standard, since column pipe is specified by load rating.",
@@ -596,6 +647,11 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "MEDIUM", note: "Low unit value, high volume — judge on tower or unit count, not on a single order." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS", "DIRECTORY"],
+    officialDomains: [
+      "amrut.mohua.gov.in",
+      "mohua.gov.in",
+      "cpwd.gov.in",
+    ],
     evidenceRequirements: [
       "A building or scheme at a stage where sanitary piping is actually bought — finishing, not foundation.",
       "Unit, tower or toilet-block count, so the volume is real rather than assumed.",
@@ -647,6 +703,14 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "HIGH", note: "Network packages run to crores; MDPE gas work additionally requires PNGRB-compliant grades." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    officialDomains: [
+      "jaljeevanmission.gov.in",
+      "jalshakti-ddws.gov.in",
+      "nwda.gov.in",
+      "amrut.mohua.gov.in",
+      "wbphed.gov.in",
+      "phed.rajasthan.gov.in",
+    ],
     evidenceRequirements: [
       "Whether it is GAS or WATER — the grade, colour and approval path differ entirely.",
       "Pressure class or SDR, since PE is specified by rating rather than diameter alone.",
@@ -693,6 +757,11 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     },
     typicalValue: { band: "HIGH", note: "Only the piping scope is addressable — never the headline contract value the article quotes." },
     validSourceRoles: ["OFFICIAL", "PROJECT_OWNER", "TRADE_PRESS"],
+    officialDomains: [
+      "nhai.gov.in",
+      "cpwd.gov.in",
+      "ireps.gov.in",
+    ],
     evidenceRequirements: [
       "A specific award — LOA, work order or L1 declaration — not a general growth story.",
       "Piping, water or MEP scope inside the won contract, separated from headline value.",
@@ -744,6 +813,85 @@ export function verificationQueriesFor(engine: string, entityName: string, now =
   return signalPack(engine).verificationQueries.map((q) =>
     q.replace(/\{entity\}/g, entityName).replace(/\{year\}/g, String(now.getFullYear()))
   );
+}
+
+/**
+ * State e-procurement portals, which publish every engine's tenders for their
+ * state rather than any one product's.
+ *
+ * Kept out of the per-engine lists because they are a GEOGRAPHY axis, not a
+ * product one — putting `wbtenders.gov.in` under PVCO would imply it publishes
+ * only pressure-pipe work, and would have to be repeated in all fourteen packs.
+ * Every one verified to resolve.
+ */
+export const STATE_TENDER_PORTALS = [
+  "eprocure.gov.in",
+  "wbtenders.gov.in",
+  "tendersodisha.gov.in",
+  "mahatenders.gov.in",
+  "ireps.gov.in",
+  "gem.gov.in",
+];
+
+/** The hosts that can authoritatively publish this engine's opportunities. */
+export function officialDomainsFor(engine: string): string[] {
+  return [...new Set([...signalPack(engine).officialDomains, ...STATE_TENDER_PORTALS])];
+}
+
+/**
+ * Is this URL on a host that authoritatively publishes this engine's work?
+ *
+ * Matched on the registrable domain and its subdomains only — never on path
+ * text. Matching the whole URL is the mistake that once graded
+ * `tenderdetail.com/State-tenders/...` a Tier-1 official portal, because
+ * "e-tender" is a substring of a path segment.
+ */
+export function isEngineOfficialDomain(engine: string, url: string | null | undefined): boolean {
+  if (!url?.trim()) return false;
+  let host: string;
+  try {
+    host = new URL(url.trim().startsWith("http") ? url.trim() : `https://${url.trim()}`).hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return false;
+  }
+  return officialDomainsFor(engine).some((d) => host === d || host.endsWith(`.${d}`));
+}
+
+/**
+ * A Stage-B recovery search restricted to the hosts that would actually publish
+ * this engine's opportunities.
+ *
+ * The generic verification queries search the open web and hope an official
+ * page ranks. This one constrains the result set to the authority's own hosts,
+ * which is what turns "is there an official source?" into "is it on the
+ * issuing body's site?" — and a matched official source is what lifts
+ * CAP_AGGREGATOR_UNVERIFIED.
+ *
+ * The restriction is expressed as a domain list rather than a `site:` operator
+ * because the search backend takes `include_domains` as a parameter. A `site:`
+ * prefix in the query text would be matched as literal words and quietly return
+ * nothing useful.
+ *
+ * Returns null for engines with no official publisher — private-sector and
+ * export buyers have none, and an unrestricted "official" search for them would
+ * just be the generic search again at twice the cost.
+ */
+export function officialSourceSearchFor(
+  engine: string,
+  entityName: string,
+  opts?: { maxDomains?: number }
+): { query: string; includeDomains: string[] } | null {
+  const pack = signalPack(engine);
+  // The engine's own authorities first: a state portal carries every kind of
+  // work, so it is the weaker place to look for THIS engine's tender.
+  const domains = [...pack.officialDomains, ...STATE_TENDER_PORTALS].slice(0, opts?.maxDomains ?? 6);
+  if (pack.officialDomains.length === 0) return null;
+
+  const product = pack.productAliases[0] ?? "";
+  return {
+    query: `${entityName} ${product} tender notice`.replace(/\s+/g, " ").trim(),
+    includeDomains: domains,
+  };
 }
 
 /** Does this text read like a competitor rather than a buyer? */
