@@ -22,6 +22,7 @@ import {
   type SourceRole,
 } from "@/lib/constants";
 import { engineConfig, PACKAGE_ACTIVE_STAGES, type EngineScoreInputs } from "@/lib/engines";
+import { signalPack } from "@/lib/signalPacks";
 import {
   ACCOUNT_FIT_WEIGHTS,
   ACTIONABILITY_WEIGHTS,
@@ -733,9 +734,16 @@ function evaluatePenalties(inputs: LeadQualificationInputs): AppliedPenalty[] {
 
   const dated = signals.map((s) => s.eventDate ?? s.publishedDate).filter((d): d is string => Boolean(d));
   if (dated.length > 0) {
+    // Per engine, not a flat year. A six-month-old import manifest is stale
+    // intent; a six-month-old tender with an open deadline is a live
+    // opportunity. Applying one horizon to all fourteen engines was exactly the
+    // "identical freshness assumptions for every engine" the audit rejects.
+    const { staleAfterDays, note } = signalPack(inputs.engineType).freshnessWindow;
     const newest = dated.sort().at(-1)!;
-    const cutoff = new Date(new Date(asOf).getTime() - 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    if (newest < cutoff) add("PEN_STALE_SIGNAL", `Newest signal is dated ${newest}, over 12 months before ${asOf}.`);
+    const cutoff = new Date(new Date(asOf).getTime() - staleAfterDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    if (newest < cutoff) {
+      add("PEN_STALE_SIGNAL", `Newest signal is dated ${newest}, over ${staleAfterDays} days before ${asOf}. ${note}`);
+    }
   }
 
   const geoPool = inputs.leadType === "EXPORT" ? PRIORITY_EXPORT_COUNTRIES : PRIORITY_STATES;

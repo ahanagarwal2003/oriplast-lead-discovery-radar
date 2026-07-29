@@ -174,18 +174,25 @@ export function validateQuery(raw: string, ctx: QueryContext): ValidatedQuery {
     }
   }
 
-  // ---- negatives --------------------------------------------------------
+  // ---- negatives and length ---------------------------------------------
+  //
+  // Done together, because doing them in sequence loses the negatives. The
+  // first version appended the exclusions and then sliced the assembled string,
+  // so a long query silently dropped the terms it had just been given — the
+  // opposite of what the cap is for. The negatives are reserved first and the
+  // body is trimmed to fit around them.
   const negatives = negativeQuerySuffix(ctx.engineType);
-  if (negatives && !query.includes(negatives.split(" ")[0])) {
+  const needsNegatives = Boolean(negatives) && !query.includes(negatives.split(" ")[0]);
+  const reserved = needsNegatives ? negatives.length + 1 : 0;
+
+  if (query.length + reserved > MAX_QUERY_CHARS) {
+    // Cut on a word boundary: a half-word is a term the backend will not match.
+    query = query.slice(0, MAX_QUERY_CHARS - reserved).replace(/\s+\S*$/, "");
+    changes.push(`Truncated to fit ${MAX_QUERY_CHARS} characters`);
+  }
+  if (needsNegatives) {
     query = collapse(`${query} ${negatives}`);
     changes.push("Appended engine negative terms");
-  }
-
-  // ---- length -----------------------------------------------------------
-  if (query.length > MAX_QUERY_CHARS) {
-    // Cut on a word boundary: a half-word is a term the backend will not match.
-    query = query.slice(0, MAX_QUERY_CHARS).replace(/\s+\S*$/, "");
-    changes.push(`Truncated to ${MAX_QUERY_CHARS} characters`);
   }
 
   return { query, ok: true, changes, source: ctx.source };

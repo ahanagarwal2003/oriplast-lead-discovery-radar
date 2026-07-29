@@ -17,7 +17,7 @@
 // every query carries its engine's exclusions.
 
 import { signalPack, negativeQuerySuffix, type SignalPack } from "@/lib/signalPacks";
-import type { QueryVariantClass } from "@/lib/constants";
+import { discoveryModeFor, type QueryVariantClass } from "@/lib/constants";
 import { engineConfig } from "@/lib/engines";
 
 export interface BuiltQuery {
@@ -217,10 +217,36 @@ export function buildQueriesForEngine(
           : null;
       if (!built || !built.query) continue;
 
+      // Lead with the engine's own buying language when the class is hunting an
+      // EVENT. The recipes composed from product aliases and applications, and
+      // only two of the fourteen touched `highIntentPhrases` — so the packs'
+      // most specific vocabulary ("approved make PVC-O", "AMRUT 2.0 package",
+      // "rising main procurement") was sitting unused while queries asked for
+      // "water supply scheme", which matches status reports and budget
+      // documents as readily as tenders. The last live run returned exactly
+      // those two things.
+      //
+      // Target-account classes are left alone: forcing a buying phrase into a
+      // distributor search finds the wrong companies and then invites their
+      // results to be read as demand.
+      const intentLed =
+        discoveryModeFor(variantClass) === "OPPORTUNITY" && pack.highIntentPhrases.length
+          ? clean([pick(pack.highIntentPhrases, slot)[0], built.query])
+          : built.query;
+
       // Anchor domestic searches to India. Export engines are excluded: their
       // whole purpose is finding buyers outside it.
-      const anchored = config.leadType === "EXPORT" ? built.query : clean([built.query, DOMESTIC_ANCHOR]);
-      const full = clean([anchored, negatives]).slice(0, MAX_QUERY_CHARS);
+      const anchor = config.leadType === "EXPORT" ? "" : DOMESTIC_ANCHOR;
+
+      // Everything that must survive the length cap, reserved before anything
+      // is trimmed. Slicing the assembled string instead — which is what this
+      // did — silently drops whatever sits at the end, and what sits at the end
+      // is the anchor and the exclusions. One composed PVCO query came out
+      // without its India anchor, which is the defect the anchor exists to fix.
+      const suffix = clean([anchor, negatives]);
+      const budget = MAX_QUERY_CHARS - suffix.length - 1;
+      const body = intentLed.length > budget ? intentLed.slice(0, budget).replace(/\s+\S*$/, "") : intentLed;
+      const full = clean([body, suffix]);
 
       // Rotation can land on the same vocabulary twice when a pack list is
       // short; storing both would pay twice for one search.
@@ -228,7 +254,12 @@ export function buildQueriesForEngine(
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
 
-      out.push({ variantClass, slot, query: full, basis: built.basis });
+      out.push({
+        variantClass,
+        slot,
+        query: full,
+        basis: intentLed === built.query ? built.basis : `intent: ${pick(pack.highIntentPhrases, slot)[0]} + ${built.basis}`,
+      });
     }
   }
 

@@ -33,6 +33,18 @@ export interface SignalPack {
   /** Language identifying a manufacturer/competitor rather than a buyer. */
   competitorTerms: string[];
 
+  /**
+   * How long a signal stays meaningful for THIS engine.
+   *
+   * The audit is explicit that engines must not share freshness assumptions,
+   * and a single 365-day rule applied to all fourteen was exactly that: a
+   * six-month-old import shipment is stale intent, while a six-month-old tender
+   * with an open deadline is a live opportunity. `staleAfterDays` is the age at
+   * which the newest supporting signal stops counting as current — it is not
+   * the deadline test, which is separate and absolute.
+   */
+  freshnessWindow: { staleAfterDays: number; note: string };
+
   geographyRules: { priority: string[]; excluded: string[]; note: string };
   /** Typical deal size, to sanity-check an opportunity estimate. */
   typicalValue: { band: string; note: string };
@@ -110,6 +122,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: [...TENDER_STAGE_PHRASES, "DPR sanctioned", "administrative approval", "consultant appointed", "EPC awarded"],
     negativeTerms: [...GENERIC_NEGATIVES, "presentation", "seminar", "webinar", "case study", "brochure", "market report"],
     competitorTerms: [...GENERIC_COMPETITORS, "molecor", "PVC-O manufacturer"],
+    freshnessWindow: { staleAfterDays: 270, note: "A pressure-pipe package runs for months between DPR and award; what dates it is the deadline, not the publication." },
     geographyRules: {
       priority: ["Odisha", "West Bengal", "Bihar", "Jharkhand", "Uttar Pradesh", "Madhya Pradesh", "Rajasthan", "Andhra Pradesh", "Telangana"],
       excluded: [],
@@ -163,6 +176,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: ["design stage", "specification stage", "roofing underway", "envelope package", "MEP tendering", "structure complete"],
     negativeTerms: [...GENERIC_NEGATIVES, "gutter cleaning", "residential downpipe", "home improvement", "roof repair service"],
     competitorTerms: [...GENERIC_COMPETITORS, "geberit", "fullflow", "capcon", "siphonic system manufacturer"],
+    freshnessWindow: { staleAfterDays: 300, note: "Roof drainage is specified long before it is bought; a design-stage signal stays live through the build." },
     geographyRules: {
       priority: ["West Bengal", "Odisha", "Assam", "Maharashtra", "Gujarat", "Tamil Nadu", "Karnataka"],
       excluded: [],
@@ -211,6 +225,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: ["shipment recorded", "container arrived", "supplier evaluation", "sample requested", "LC opened"],
     negativeTerms: [...GENERIC_NEGATIVES, "alibaba", "made-in-china", "trade fair listing", "company directory"],
     competitorTerms: [...GENERIC_COMPETITORS, "local pipe manufacturer", "our production plant", "we produce pipes"],
+    freshnessWindow: { staleAfterDays: 180, note: "Import intent decays fast — shipment recency and frequency are the signal, and a half-year-old manifest says little about now." },
     geographyRules: {
       priority: [
         "Bangladesh", "Nepal", "Bhutan", "Sri Lanka", "UAE", "Saudi Arabia", "Oman", "Qatar", "Bahrain", "Kuwait",
@@ -258,6 +273,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: ["foundation complete", "superstructure", "finishing stage", "MEP tendering", "handover", "commissioning"],
     negativeTerms: [...GENERIC_NEGATIVES, "property listing", "flats for sale", "real estate investment", "home loan"],
     competitorTerms: GENERIC_COMPETITORS,
+    freshnessWindow: { staleAfterDays: 365, note: "A project award leaves material procurement open for a year or more." },
     geographyRules: {
       priority: ["West Bengal", "Odisha", "Assam", "Jharkhand", "Bihar", "Chhattisgarh"],
       excluded: [],
@@ -306,6 +322,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: ["new showroom", "warehouse opened", "appointed distributor", "hiring purchase manager"],
     negativeTerms: [...GENERIC_NEGATIVES, "franchise investment", "business opportunity blog"],
     competitorTerms: GENERIC_COMPETITORS,
+    freshnessWindow: { staleAfterDays: 540, note: "A distributor listed 18 months ago is almost certainly still a distributor; what ages is the trigger, not the account." },
     geographyRules: {
       priority: ["West Bengal", "Assam", "Odisha", "Bihar", "Jharkhand", "Tripura", "Meghalaya"],
       excluded: [],
@@ -350,6 +367,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: ["commissioning", "occupancy", "handover", "finishing stage", "plumbing installation"],
     negativeTerms: [...GENERIC_NEGATIVES, "aquarium", "septic tank cleaning", "fuel tank", "water tanker service"],
     competitorTerms: [...GENERIC_COMPETITORS, "sintex", "vectus", "plasto"],
+    freshnessWindow: { staleAfterDays: 300, note: "Tank procurement trails the civil work it sits on top of." },
     geographyRules: {
       priority: ["Odisha", "West Bengal", "Assam", "Bihar", "Jharkhand"],
       excluded: [],
@@ -395,6 +413,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: ["dealership appointed", "contract awarded", "season starting", "fleet expansion"],
     negativeTerms: [...GENERIC_NEGATIVES, "vacuum cleaner hose", "fire hose reel", "medical suction", "car wash"],
     competitorTerms: GENERIC_COMPETITORS,
+    freshnessWindow: { staleAfterDays: 365, note: "Hose is a repeat consumable; a buyer from last year is still a buyer." },
     geographyRules: {
       priority: ["Assam", "Bihar", "West Bengal", "Odisha", "Uttar Pradesh", "Andhra Pradesh"],
       excluded: [],
@@ -437,6 +456,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: ["subsidy sanctioned", "construction started", "commissioning", "expansion announced"],
     negativeTerms: [...GENERIC_NEGATIVES, "home hydroponics kit", "hobby", "diy", "grow light review"],
     competitorTerms: GENERIC_COMPETITORS,
+    freshnessWindow: { staleAfterDays: 240, note: "Farm build-outs are seasonal and fast-moving; an older expansion has already been fitted out." },
     geographyRules: {
       priority: ["West Bengal", "Maharashtra", "Karnataka", "Telangana", "UAE", "Qatar"],
       excluded: [],
@@ -478,6 +498,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: ["planting season", "tender floated", "sanctioned", "drive announced"],
     negativeTerms: [...GENERIC_NEGATIVES, "garden decor", "houseplant", "bonsai", "seed sale"],
     competitorTerms: GENERIC_COMPETITORS,
+    freshnessWindow: { staleAfterDays: 180, note: "Planting is seasonal. A guard requirement outside the current replantation cycle is a different year's order." },
     geographyRules: {
       priority: ["Assam", "West Bengal", "Tripura", "Kerala", "Karnataka", "Tamil Nadu"],
       excluded: [],
@@ -533,6 +554,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
       "ventilation duct", "chimney", "dryer vent", "sheet metal duct",
     ],
     competitorTerms: [...GENERIC_COMPETITORS, "duct manufacturer", "we produce PLB"],
+    freshnessWindow: { staleAfterDays: 270, note: "Telecom duct follows multi-year rollouts; an award still has material procurement ahead of it." },
     geographyRules: {
       priority: ["West Bengal", "Odisha", "Assam", "Bihar", "Jharkhand", "Uttar Pradesh"],
       excluded: [],
@@ -590,6 +612,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
       ...GENERIC_NEGATIVES,
     ],
     competitorTerms: [...GENERIC_COMPETITORS, "column pipe manufacturer", "casing pipe manufacturer"],
+    freshnessWindow: { staleAfterDays: 240, note: "Drilling and casing follow the season and the sanction; older sanctions have usually been supplied." },
     geographyRules: {
       priority: ["Bihar", "Uttar Pradesh", "Assam", "West Bengal", "Jharkhand", "Odisha", "Madhya Pradesh"],
       excluded: [],
@@ -640,6 +663,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: [...TENDER_STAGE_PHRASES, "finishing stage", "internal plumbing underway", "sanitary fitting installation", "handover"],
     negativeTerms: [...GENERIC_NEGATIVES, "drain cleaning", "plumber near me", "blocked drain service", "septic tank cleaning"],
     competitorTerms: [...GENERIC_COMPETITORS, "SWR pipe manufacturer", "drainage pipe manufacturer"],
+    freshnessWindow: { staleAfterDays: 240, note: "Building drainage is bought at a specific construction stage — miss it by two quarters and the package is closed." },
     geographyRules: {
       priority: ["West Bengal", "Odisha", "Assam", "Bihar", "Jharkhand", "Tripura"],
       excluded: [],
@@ -696,6 +720,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: [...TENDER_STAGE_PHRASES, "DPR approved", "network rollout underway", "charging of network"],
     negativeTerms: [...GENERIC_NEGATIVES, "plastic recycling", "scrap", "pipe bending machine", "hdpe sheet"],
     competitorTerms: [...GENERIC_COMPETITORS, "HDPE pipe manufacturer", "PE pipe plant"],
+    freshnessWindow: { staleAfterDays: 270, note: "Water and irrigation packages move slowly; a scheme announced two quarters ago is still procuring." },
     geographyRules: {
       priority: ["West Bengal", "Odisha", "Assam", "Bihar", "Uttar Pradesh", "Jharkhand", "Madhya Pradesh"],
       excluded: [],
@@ -750,6 +775,7 @@ export const SIGNAL_PACKS: Record<LeadEngineType, SignalPack> = {
     stagePhrases: ["LOA issued", "work order placed", "mobilisation", "procurement underway", "subcontracting stage"],
     negativeTerms: [...GENERIC_NEGATIVES, "share price", "stock recommendation", "buy sell rating", "quarterly results analysis", "IPO"],
     competitorTerms: GENERIC_COMPETITORS,
+    freshnessWindow: { staleAfterDays: 365, note: "A contractor who won work last year is still buying for it." },
     geographyRules: {
       priority: ["West Bengal", "Odisha", "Assam", "Bihar", "Jharkhand", "Chhattisgarh", "Uttar Pradesh"],
       excluded: [],
