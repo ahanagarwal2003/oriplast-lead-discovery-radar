@@ -5,6 +5,7 @@
 
 import ExcelJS from "exceljs";
 import { prisma } from "@/lib/prisma";
+import { LEAD_CLASS_LABELS, type LeadClass } from "@/lib/scoringPolicy";
 import {
   LEAD_STATUS_LABELS,
   PRIORITY_BAND_LABELS,
@@ -121,6 +122,30 @@ export function leadToExportRow(lead: LeadWithRelations): Record<string, string 
     "Route To Market": ROUTE_TO_MARKET_LABELS[lead.routeToMarket as RouteToMarket] ?? lead.routeToMarket,
     Score: lead.score,
     Priority: PRIORITY_BAND_LABELS[lead.priorityBand as PriorityBand] ?? lead.priorityBand,
+    // v3 qualification, so a CRM record carries WHY the lead qualified rather
+    // than an unexplained number a salesperson has to take on trust.
+    "Lead Class": LEAD_CLASS_LABELS[lead.leadClass as LeadClass] ?? lead.leadClass,
+    "Overall Priority": lead.overallPriority,
+    "Account Fit": lead.accountFitScore,
+    "Opportunity Intent": lead.opportunityIntentScore,
+    "Actionability": lead.actionabilityScore,
+    "Evidence Confidence": lead.evidenceConfidence.toFixed(2),
+    "Why Tier A / Not": lead.tierAReason ?? "",
+    "Caps Applied": (() => {
+      try {
+        return (JSON.parse(lead.capsApplied ?? "[]") as { code: string }[]).map((c) => c.code).join("; ");
+      } catch {
+        return "";
+      }
+    })(),
+    "Missing Fields": (() => {
+      try {
+        return (JSON.parse(lead.missingFields ?? "[]") as string[]).join("; ");
+      } catch {
+        return "";
+      }
+    })(),
+    "Scoring Policy": lead.scorePolicyVersion,
     "Contact Person": contact?.name ?? lead.relevantPerson ?? "",
     Designation: contact?.title ?? "",
     Email: contact?.email ?? lead.email ?? "",

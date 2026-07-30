@@ -14,6 +14,7 @@ const NAV_SECTIONS: { title: string; items: { href: string; label: string; icon:
       { href: "/", label: "Discovery Dashboard", icon: "📡" },
       { href: "/campaigns", label: "Search Campaigns", icon: "🔍" },
       { href: "/source-review", label: "Source Review Queue", icon: "📋" },
+      { href: "/tenders", label: "Tender Notices", icon: "📜" },
     ],
   },
   {
@@ -31,6 +32,7 @@ const NAV_SECTIONS: { title: string; items: { href: string; label: string; icon:
   {
     title: "Qualify",
     items: [
+      { href: "/review-queue", label: "Review Queue", icon: "✅" },
       { href: "/windows", label: "Procurement Windows", icon: "⏱️" },
       { href: "/pipeline", label: "Project Stage Pipeline", icon: "🏁" },
       { href: "/evidence", label: "Evidence Review", icon: "🧾" },
@@ -69,6 +71,7 @@ const NAV_SECTIONS: { title: string; items: { href: string; label: string; icon:
     items: [
       { href: "/roi", label: "Campaign ROI", icon: "💰" },
       { href: "/sources", label: "Source Quality", icon: "📊" },
+      { href: "/performance", label: "Conversion Performance", icon: "📈" },
       { href: "/model-performance", label: "Model Performance", icon: "🎛️" },
       { href: "/governance", label: "Data & Consent Audit", icon: "🛡️" },
     ],

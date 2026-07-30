@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { RECURRENCE_VALUES } from "@/lib/constants";
+import { withPermission } from "@/lib/routeGuard";
 
 // Parse a schedule field: "" / "none" / null clears it; a valid recurrence or
 // an ISO date is stored; anything else is rejected.
@@ -25,7 +26,7 @@ function parseSchedule(body: Record<string, unknown>, data: Record<string, unkno
   return null;
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function patchHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json();
   const allowed = ["name", "geography", "productCategory", "customerType", "queryTemplate", "maxResults", "minScoreThreshold", "status", "notes"];
@@ -36,3 +37,5 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const campaign = await prisma.discoveryCampaign.update({ where: { id }, data });
   return NextResponse.json(campaign);
 }
+
+export const PATCH = withPermission("campaigns/[id]", "PATCH", patchHandler);

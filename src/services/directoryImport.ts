@@ -9,7 +9,9 @@
 // definition is stored on the DirectoryImport; no automated scraping is done.
 
 import { prisma } from "@/lib/prisma";
-import { normalizeDomain, nameSimilarity } from "./deduplication";
+import { findAccountMatch, accountKeyColumns } from "./entityResolution";
+import { resolveGeography } from "@/lib/geography";
+import { normalizeDomain } from "./deduplication";
 import { recomputeAccountFit } from "./industryCodes";
 
 // -------------------------------------------------------------- CSV parsing
@@ -106,36 +108,20 @@ export interface AccountDupResult {
 
 // Dedupe a directory row against the existing ACCOUNT universe (Company rows),
 // not leads — a directory record has no lead yet.
-export async function findAccountDuplicate(input: { company: string; website?: string | null; email?: string | null; state?: string | null; country?: string | null }): Promise<AccountDupResult> {
-  const inDomain = input.website ? normalizeDomain(input.website) : null;
-  const inEmail = input.email?.toLowerCase() ?? null;
-  const candidates = await prisma.company.findMany({
-    select: { id: true, name: true, domain: true, website: true, email: true, state: true, country: true },
-    take: 5000,
-  });
-
-  let best: AccountDupResult = { companyId: null, confidence: "NONE", matchedFields: [] };
-  const rank = { NONE: 0, LOW: 1, MEDIUM: 2, HIGH: 3 } as const;
-
-  for (const c of candidates) {
-    const fields: string[] = [];
-    let strong = 0;
-    const cDomain = c.domain ?? c.website;
-    if (inDomain && cDomain && normalizeDomain(cDomain) === inDomain) { fields.push("domain"); strong++; }
-    if (inEmail && c.email?.toLowerCase() === inEmail) { fields.push("email"); strong++; }
-    const nameSim = nameSimilarity(input.company, c.name);
-    if (nameSim >= 0.8) fields.push("companyName");
-    else if (nameSim >= 0.5) fields.push("companyName~partial");
-    const sameRegion = Boolean((input.state && c.state && input.state.toLowerCase() === c.state.toLowerCase()) || (input.country && c.country && input.country.toLowerCase() === c.country.toLowerCase()));
-
-    let confidence: AccountDupResult["confidence"] = "NONE";
-    if (strong >= 1 || (nameSim >= 0.8 && sameRegion)) confidence = "HIGH";
-    else if (nameSim >= 0.8) confidence = "MEDIUM";
-    else if (nameSim >= 0.5) confidence = "LOW";
-
-    if (rank[confidence] > rank[best.confidence]) best = { companyId: c.id, confidence, matchedFields: fields };
-  }
-  return best;
+export async function findAccountDuplicate(input: {
+  company: string;
+  website?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  state?: string | null;
+  country?: string | null;
+}): Promise<AccountDupResult> {
+  // Delegates to the blocking-key resolver. The previous implementation pulled
+  // `take: 5000` accounts with no ordering and compared them all in JS, so past
+  // 5000 rows duplicates silently stopped being detected — and which 5000 got
+  // compared was unspecified.
+  const match = await findAccountMatch(input);
+  return { companyId: match.companyId, confidence: match.confidence, matchedFields: match.matchedFields };
 }
 
 // Simple per-row data-confidence heuristic (how complete/actionable the record is).
@@ -178,7 +164,8 @@ export async function createDirectoryImport(params: {
 
   let duplicateCount = 0;
   for (const row of rawRows) {
-    const dup = await findAccountDuplicate({ company: row.company, website: row.website, email: row.email, state: row.state, country: row.country });
+    const geo = resolveGeography({ country: row.country, state: row.state, city: row.city, geography: row.geography });
+    const dup = await findAccountDuplicate({ company: row.company, website: row.website, email: row.email, phone: row.phone, state: geo.state, country: geo.country });
     if (dup.confidence !== "NONE") duplicateCount++;
     await prisma.directoryRecord.create({
       data: {
@@ -187,6 +174,11 @@ export async function createDirectoryImport(params: {
         company: row.company,
         industryCode: row.industryCode ?? null,
         geography: [row.geography, row.city, row.state, row.country].filter(Boolean).join(", ") || null,
+        // Keep the parsed structure too: flattening it into one string is what
+        // forced promotion to guess a country and default everything to India.
+        city: geo.city,
+        state: geo.state,
+        country: geo.country,
         website: row.website ?? null,
         contactName: row.contactName ?? null,
         role: row.role ?? null,
@@ -211,11 +203,27 @@ export async function promoteDirectoryRecord(recordId: string): Promise<{ ok: tr
   const rec = await prisma.directoryRecord.findUniqueOrThrow({ where: { id: recordId }, include: { import: true } });
   if (rec.qualificationStatus === "PROMOTED" && rec.companyId) return { ok: false, error: "Already promoted to an account." };
 
-  const dup = await findAccountDuplicate({ company: rec.company, website: rec.website, email: rec.email, state: rec.geography, country: rec.geography });
+  // Resolve the real geography instead of assuming India. The structured
+  // city/state/country columns are preferred; the free-text `geography` string
+  // is only a fallback for records imported before those columns existed.
+  const geo = resolveGeography({
+    country: rec.country,
+    state: rec.state,
+    city: rec.city,
+    geography: rec.geography,
+  });
+
+  const dup = await findAccountDuplicate({
+    company: rec.company,
+    website: rec.website,
+    email: rec.email,
+    phone: rec.phone,
+    state: geo.state,
+    country: geo.country,
+  });
 
   let companyId: string;
   let created = false;
-  const isExport = false; // directory geography is free-text; default domestic unless a country is later set
   if (dup.confidence === "HIGH" && dup.companyId) {
     companyId = dup.companyId;
     // enrich the existing account's firmographics if missing (free data only)
@@ -236,12 +244,14 @@ export async function promoteDirectoryRecord(recordId: string): Promise<{ ok: tr
         domain: rec.website ? normalizeDomain(rec.website) : null,
         email: rec.email ?? null,
         phone: rec.phone ?? null,
-        country: isExport ? rec.geography : "India",
-        state: !isExport ? rec.geography : null,
+        country: geo.country,
+        state: geo.state,
+        city: geo.city,
         employeeBand: rec.employeeCount ?? null,
         revenueBand: rec.revenueBand ?? null,
         lifecycleStage: "UNIVERSE_RECORD",
         originSource: "DIRECTORY",
+        ...accountKeyColumns({ name: rec.company, website: rec.website, email: rec.email, phone: rec.phone }),
       },
     });
     companyId = company.id;

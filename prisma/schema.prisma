@@ -12,43 +12,43 @@ datasource db {
 }
 
 model DiscoveryCampaign {
-  id                   String                 @id @default(cuid())
-  name                 String                 @unique
-  leadType             String // DOMESTIC | EXPORT
-  engineType           String                 @default("DOMESTIC_PROJECT") // LeadEngineType
-  geography            String
-  geographies          String? // JSON list — bundle covers several geographies
-  productCategory      String
-  customerType         String
-  queryTemplate        String // manual fallback when no variants exist
+  id                    String    @id @default(cuid())
+  name                  String    @unique
+  leadType              String // DOMESTIC | EXPORT
+  engineType            String    @default("DOMESTIC_PROJECT") // LeadEngineType
+  geography             String
+  geographies           String? // JSON list — bundle covers several geographies
+  productCategory       String
+  customerType          String
+  queryTemplate         String // manual fallback when no variants exist
   enabledVariantClasses String? // JSON list of QueryVariantClass; null = engine defaults
-  tool                 String                 @default("TAVILY")
-  maxResults           Int                    @default(20)
-  minScoreThreshold    Int                    @default(50)
-  status               String                 @default("ACTIVE") // ACTIVE | PAUSED | ARCHIVED
-  lastRunAt            DateTime?
-  notes                String?
-  createdAt            DateTime               @default(now())
-  updatedAt            DateTime               @updatedAt
+  tool                  String    @default("TAVILY")
+  maxResults            Int       @default(20)
+  minScoreThreshold     Int       @default(50)
+  status                String    @default("ACTIVE") // ACTIVE | PAUSED | ARCHIVED
+  lastRunAt             DateTime?
+  notes                 String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   // ---- Campaign framework (v3, Phase 2) ----
-  campaignType         String                 @default("TAVILY_DISCOVERY") // CampaignType
-  sourceType           String                 @default("WEB_SEARCH") // AccountSourceType
-  industryCodeId       String? // for INDUSTRY_CODE_UNIVERSE campaigns
-  buyingSignal         String? // SignalType this campaign targets
-  accountSizeMin       Int?
-  accountSizeMax       Int?
-  creditBudget         String? // JSON per-tool caps: {tavily,firecrawl,clay,apollo,uplead,parsehub,scrapyRequests,fieldVisits,eventCost,researchHours}
-  humanApprovalRequired Boolean               @default(true)
-  owner                String?
-  startDate            DateTime?
-  endDate              DateTime?
-  recurrence           String? // e.g. "WEEKLY" | "MONTHLY" | null (one-off)
-  successMetrics       String? // JSON targets
+  campaignType          String    @default("TAVILY_DISCOVERY") // CampaignType
+  sourceType            String    @default("WEB_SEARCH") // AccountSourceType
+  industryCodeId        String? // for INDUSTRY_CODE_UNIVERSE campaigns
+  buyingSignal          String? // SignalType this campaign targets
+  accountSizeMin        Int?
+  accountSizeMax        Int?
+  creditBudget          String? // JSON per-tool caps: {tavily,firecrawl,clay,apollo,uplead,parsehub,scrapyRequests,fieldVisits,eventCost,researchHours}
+  humanApprovalRequired Boolean   @default(true)
+  owner                 String?
+  startDate             DateTime?
+  endDate               DateTime?
+  recurrence            String? // e.g. "WEEKLY" | "MONTHLY" | null (one-off)
+  successMetrics        String? // JSON targets
 
-  runs                 DiscoveryRun[]
-  variants             CampaignQueryVariant[]
-  metrics              CampaignMetric[]
+  runs     DiscoveryRun[]
+  variants CampaignQueryVariant[]
+  metrics  CampaignMetric[]
 
   @@index([campaignType])
   @@index([sourceType])
@@ -69,8 +69,24 @@ model CampaignQueryVariant {
   resultCount     Int               @default(0)
   createdAt       DateTime          @default(now())
   results         RawSearchResult[]
+  /// Several queries may share a (class, geography): one campaign covers
+  /// "PVC-O", "O-PVC" and "oriented PVC" rather than a single spelling, and each
+  /// slot's yield is tracked separately so the weak ones can retire.
+  slot            Int               @default(0)
+  /// Which pack fields composed this query, for the research trace.
+  basis           String?
+  /// TEMPLATE | LLM | CAMPAIGN_TEMPLATE — who authored it. Retrieval yield can
+  /// then be attributed to query provenance rather than guessed at.
+  querySource     String?
+  /// OPPORTUNITY (hunting a buying event) | TARGET_ACCOUNT (hunting an
+  /// organisation). Recorded because the two must never be judged by the same
+  /// yardstick: a target-account query is not failing when it returns no
+  /// tenders, and its results must not be scored as demand.
+  discoveryMode   String?
+  /// JSON string[] of normalisations the validator applied.
+  validationChanges String?
 
-  @@unique([campaignId, variantClass, geography])
+  @@unique([campaignId, variantClass, geography, slot])
 }
 
 model DiscoveryRun {
@@ -110,6 +126,12 @@ model RawSearchResult {
   relevanceReason   String?
   productMatch      String? // JSON list of matched categories
   duplicateRisk     String                @default("NONE") // NONE | LOW | MEDIUM | HIGH
+  /// Who is buying — PRIVATE | GOVERNMENT | PSU | AGGREGATOR | UNKNOWN. Kept
+  /// separate from relevance: public-sector is a customer segment, never a
+  /// rejection reason, and the review queue needs to be able to show them.
+  issuerType        String?
+  /// How Ori-Plast reaches the purchase, as first assessed at prequalification.
+  addressableRoute  String?
   sourcePages       SourcePage[]
   lead              DiscoveredLead?
 }
@@ -123,9 +145,16 @@ model SourcePage {
   summary           String?
   extractedContacts String? // JSON: emails/phones/names found on page
   firecrawlRawJson  String?
+  /// Which path read this page: FIRECRAWL (browser render) or PDF_DIRECT (fetch
+  /// the bytes and parse them). PDFs go direct because a tender document does
+  /// not render inside a scrape timeout, and the direct path costs no credit —
+  /// so the two are not interchangeable for cost reporting.
+  extractor         String          @default("FIRECRAWL")
   extractedAt       DateTime        @default(now())
   status            String          @default("EXTRACTED") // EXTRACTED | FAILED
   error             String?
+
+  @@index([extractor])
 }
 
 // The Company model is the ACCOUNT entity (the durable account-universe record).
@@ -134,7 +163,7 @@ model SourcePage {
 // (opportunity) is only created once a demand signal exists. Account-layer fields
 // are all optional/defaulted so pre-v3 rows migrate cleanly.
 model Company {
-  id          String           @id @default(cuid())
+  id          String   @id @default(cuid())
   name        String
   domain      String?
   website     String?
@@ -146,131 +175,199 @@ model Company {
   email       String?
   linkedinUrl String?
   description String?
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // --- Blocking keys for entity resolution. Indexed so a duplicate check
+  // fetches only the handful of rows sharing a key, instead of scanning the
+  // first N accounts and silently missing everything past the ceiling.
+  domainKey String?
+  emailKey  String?
+  phoneKey  String?
+  /// First two tokens of the normalised name, so spelling variations of the
+  /// same company still land in the same block.
+  nameKey   String?
 
   // ---- Account universe (v3) ----
-  lifecycleStage      String    @default("UNIVERSE_RECORD") // AccountLifecycleStage
-  accountType         String? // ACCOUNT_TYPES (STRATEGIC | PROJECT | DEALER | …)
-  originSource        String    @default("WEB_SEARCH") // AccountSourceType
-  originCampaignId    String?
+  lifecycleStage          String    @default("UNIVERSE_RECORD") // AccountLifecycleStage
+  accountType             String? // ACCOUNT_TYPES (STRATEGIC | PROJECT | DEALER | …)
+  originSource            String    @default("WEB_SEARCH") // AccountSourceType
+  originCampaignId        String?
   // Structural fit — need-independent suitability
-  fitScore            Int       @default(0) // 0–100
-  fitBand             String    @default("POOR_FIT") // HIGH_FIT | MEDIUM_FIT | LOW_FIT | POOR_FIT
-  fitBreakdown        String? // JSON: fit sub-scores + reasons
-  fitScoredAt         DateTime?
+  fitScore                Int       @default(0) // 0–100
+  fitBand                 String    @default("POOR_FIT") // HIGH_FIT | MEDIUM_FIT | LOW_FIT | POOR_FIT
+  fitBreakdown            String? // JSON: fit sub-scores + reasons
+  fitScoredAt             DateTime?
   // Buying-signal + propensity (populated by later phases)
-  buyingSignalScore   Int       @default(0)
-  propensityScore     Int? // 0–100, advisory only — never sets a priority band
-  propensityModelVersion String?
-  propensityConfidence   Float?
-  actionabilityScore  Int       @default(0)
-  commercialPotentialBand String @default("UNKNOWN") // HIGH | MEDIUM | LOW | UNKNOWN
+  buyingSignalScore       Int       @default(0)
+  propensityScore         Int? // 0–100, advisory only — never sets a priority band
+  propensityModelVersion  String?
+  propensityConfidence    Float?
+  actionabilityScore      Int       @default(0)
+  commercialPotentialBand String    @default("UNKNOWN") // HIGH | MEDIUM | LOW | UNKNOWN
   // Firmographics (JSON-friendly bands, filled progressively)
-  employeeBand        String?
-  revenueBand         String?
-  yearsOperating      Int?
-  branchCount         Int?
-  productsCarried     String? // JSON list of Ori-Plast-relevant categories carried
-  brandsCarried       String? // JSON list
-  marketsServed       String? // JSON list
+  employeeBand            String?
+  revenueBand             String?
+  yearsOperating          Int?
+  branchCount             Int?
+  productsCarried         String? // JSON list of Ori-Plast-relevant categories carried
+  brandsCarried           String? // JSON list
+  marketsServed           String? // JSON list
   // Competitor / channel gap (Engine 8)
-  competitorBrands    String? // JSON list
-  missingCategories   String? // JSON list — Ori-Plast gap opportunity
-  gapOpportunity      String?
-  switchPitch         String?
+  competitorBrands        String? // JSON list
+  missingCategories       String? // JSON list — Ori-Plast gap opportunity
+  gapOpportunity          String?
+  switchPitch             String?
 
-  contacts        Contact[]
-  leads           DiscoveredLead[]
-  triggers        TriggerEvent[]
-  industryCodes   AccountIndustryCode[]
-  sources         SourceGovernance[]
-  relationshipsFrom AccountRelationship[] @relation("relFrom")
-  relationshipsTo   AccountRelationship[] @relation("relTo")
-  fieldVisits     FieldVisit[]
+  contacts            Contact[]
+  leads               DiscoveredLead[]
+  triggers            TriggerEvent[]
+  industryCodes       AccountIndustryCode[]
+  sources             SourceGovernance[]
+  relationshipsFrom   AccountRelationship[]     @relation("relFrom")
+  relationshipsTo     AccountRelationship[]     @relation("relTo")
+  fieldVisits         FieldVisit[]
   propensitySnapshots PropensityScoreSnapshot[]
 
   @@index([lifecycleStage])
   @@index([originSource])
   @@index([fitBand])
+  @@index([domainKey])
+  @@index([emailKey])
+  @@index([phoneKey])
+  @@index([nameKey])
 }
 
 model DiscoveredLead {
-  id                  String           @id @default(cuid())
-  rawResultId         String?          @unique
-  rawResult           RawSearchResult? @relation(fields: [rawResultId], references: [id])
-  companyId           String?
-  company             Company?         @relation(fields: [companyId], references: [id])
-  leadType            String // DOMESTIC | EXPORT
-  engineType          String           @default("DOMESTIC_PROJECT") // primary LeadEngineType
-  engineTypes         String? // JSON list incl. secondary classifications
-  engineData          String? // JSON: engine-specific extras (roofAreaSqm, saplingCount, …)
-  projectName         String?
-  projectType         String?
-  projectStage        String           @default("UNKNOWN") // ProjectStage (21 + UNKNOWN)
-  stageConfidence     Float            @default(0)
-  buyerType           String?
-  country             String?
-  state               String?
-  city                String?
-  productFit          String? // JSON list of Ori-Plast product categories (denormalized)
-  estimatedValue      String?
-  sourceUrls          String? // JSON list — all source URLs preserved across merges
-  contactUrl          String?
-  phone               String?
-  email               String?
-  relevantPerson      String?
-  extractedSummary    String?
-  verificationNotes   String?
-  whyNow              String?
-  routeToMarket       String           @default("UNKNOWN") // RouteToMarket
-  overallConfidence   Float            @default(0.5)
-  procurementWindow   String           @default("UNKNOWN") // ProcurementWindow
-  windowConfidence    Float            @default(0)
-  windowStartEstimate String?
-  windowEndEstimate   String?
-  windowRationale     String?
-  opportunitySizeBand String           @default("UNKNOWN") // HIGH | MEDIUM | LOW | UNKNOWN
-  opportunityValueText String?
-  opportunityRationale String?
-  evidenceCount       Int              @default(0)
-  independentSignalGroups Int          @default(0)
-  tier12SignalCount   Int              @default(0)
-  llmStatus           String           @default("NOT_RUN") // NOT_RUN | ANALYZED | RULES_ONLY | FAILED | SKIPPED
-  disposition         String           @default("LEAD_CANDIDATE") // LEAD_CANDIDATE | RESEARCH_RESULT | WATCHLIST_ONLY | HISTORICAL_EVIDENCE
-  status              String           @default("NEW_DISCOVERY")
-  enrichmentStatus    String           @default("NOT_STARTED") // NOT_STARTED | QUEUED | IN_PROGRESS | ENRICHED | FAILED
-  clayStatus          String           @default("NOT_RUN") // NOT_RUN | PENDING_CALLBACK | ENRICHED | FAILED | SKIPPED
-  apolloStatus        String           @default("NOT_RUN")
-  nimbleStatus        String           @default("NOT_RUN")
-  enrichmentPriority  String           @default("DO_NOT_ENRICH") // ENRICH_NOW | ENRICH_LATER | DO_NOT_ENRICH | MANUAL_REVIEW
-  enrichmentReason    String?
-  score               Int              @default(0)
-  priorityBand        String           @default("REJECT") // IMMEDIATE_HOT | HOT | QUALIFIED_NURTURE | WATCHLIST | REJECT
-  duplicateConfidence String           @default("NONE") // NONE | LOW | MEDIUM | HIGH
+  id                      String           @id @default(cuid())
+  rawResultId             String?          @unique
+  rawResult               RawSearchResult? @relation(fields: [rawResultId], references: [id])
+  companyId               String?
+  company                 Company?         @relation(fields: [companyId], references: [id])
+  leadType                String // DOMESTIC | EXPORT
+  engineType              String           @default("DOMESTIC_PROJECT") // primary LeadEngineType
+  engineTypes             String? // JSON list incl. secondary classifications
+  engineData              String? // JSON: engine-specific extras (roofAreaSqm, saplingCount, …)
+  projectName             String?
+  projectType             String?
+  projectStage            String           @default("UNKNOWN") // ProjectStage (21 + UNKNOWN)
+  stageConfidence         Float            @default(0)
+  buyerType               String?
+  country                 String?
+  state                   String?
+  city                    String?
+  productFit              String? // JSON list of Ori-Plast product categories (denormalized)
+  estimatedValue          String?
+  sourceUrls              String? // JSON list — all source URLs preserved across merges
+  contactUrl              String?
+  phone                   String?
+  email                   String?
+  relevantPerson          String?
+  extractedSummary        String?
+  verificationNotes       String?
+  whyNow                  String?
+  routeToMarket           String           @default("UNKNOWN") // RouteToMarket
+  overallConfidence       Float            @default(0.5)
+  procurementWindow       String           @default("UNKNOWN") // ProcurementWindow
+  windowConfidence        Float            @default(0)
+  windowStartEstimate     String?
+  windowEndEstimate       String?
+  windowRationale         String?
+  opportunitySizeBand     String           @default("UNKNOWN") // HIGH | MEDIUM | LOW | UNKNOWN
+  opportunityValueText    String?
+  opportunityRationale    String?
+  evidenceCount           Int              @default(0)
+  independentSignalGroups Int              @default(0)
+  tier12SignalCount       Int              @default(0)
+  llmStatus               String           @default("NOT_RUN") // NOT_RUN | ANALYZED | RULES_ONLY | FAILED | SKIPPED
+  disposition             String           @default("LEAD_CANDIDATE") // LEAD_CANDIDATE | RESEARCH_RESULT | WATCHLIST_ONLY | HISTORICAL_EVIDENCE
+  status                  String           @default("NEW_DISCOVERY")
+  enrichmentStatus        String           @default("NOT_STARTED") // NOT_STARTED | QUEUED | IN_PROGRESS | ENRICHED | FAILED
+  clayStatus              String           @default("NOT_RUN") // NOT_RUN | PENDING_CALLBACK | ENRICHED | FAILED | SKIPPED
+  apolloStatus            String           @default("NOT_RUN")
+  nimbleStatus            String           @default("NOT_RUN")
+  enrichmentPriority      String           @default("DO_NOT_ENRICH") // ENRICH_NOW | ENRICH_LATER | DO_NOT_ENRICH | MANUAL_REVIEW
+  enrichmentReason        String?
+  score                   Int              @default(0)
+  priorityBand            String           @default("REJECT") // IMMEDIATE_HOT | HOT | QUALIFIED_NURTURE | WATCHLIST | REJECT
+  duplicateConfidence     String           @default("NONE") // NONE | LOW | MEDIUM | HIGH
+
+  // --- v3 qualification. `score`/`priorityBand` above stay as derived display
+  // values so existing pages and badges keep working; `leadClass` is the truth.
+  /// Normalised tender/NIT/project reference. Two records citing the same
+  /// reference are the same procurement event, however differently titled.
+  opportunityKey         String?
+  leadClass              String  @default("RESEARCH_ONLY") // LeadClass
+  accountFitScore        Int     @default(0)
+  opportunityIntentScore Int     @default(0)
+  actionabilityScore     Int     @default(0)
+  evidenceConfidence     Float   @default(0)
+  overallPriority        Int     @default(0)
+  gateResults            String? // JSON GateResult[]: code, passed, detail
+  capsApplied            String? // JSON AppliedCap[]: code, maxScore, detail
+  penaltiesApplied       String? // JSON AppliedPenalty[]
+  missingFields          String? // JSON string[]
+  tierAReason            String? // why this is, or is not, Tier A
+  upliftEvidence         String? // JSON string[]: what would raise the score
+  scorePolicyVersion     String  @default("v2")
+
+  // --- v4 qualification inputs. Everything Stage B (verification) and Stage C
+  // (route construction) establish used to live only inside the `rawData` JSON
+  // blob, so a re-score read none of it and quietly disagreed with the score
+  // that was persisted seconds earlier. These columns are what make
+  // `convert -> persist -> reload -> rescore` return the same answer.
+  //
+  // Nullable on purpose: null means "never established", which scores
+  // differently from a recorded negative. Only `entityRole`/`entityCertainty`
+  // fall back to derivation when null, for rows written before this migration.
+  entityRole              String?
+  entityCertainty         Float?
+  isReconstructed         Boolean?
+  /// Stage B confirmed this domain really belongs to the named entity.
+  verifiedOfficialDomain  Boolean  @default(false)
+  /// An official source was MATCHED to this event — not merely found in search
+  /// results. Only this lifts CAP_AGGREGATOR_UNVERIFIED.
+  hasOfficialConfirmation Boolean  @default(false)
+  salesRouteType          String?
+  officialPortalUrl       String?
+  epcRoute                String?
+  registrationPath        String?
+  enquiryRoute            String?
+  actionOwner             String?
+  actionChannel           String?
+  actionDueDate           String?
+  actionRequiredDocuments String? // JSON string[]
+  actionIsEntitySpecific  Boolean?
+  timingVerifiedExtension Boolean  @default(false)
+
   nextAction          String?
   suggestedCatalogues String? // JSON list
   rawData             String? // JSON blob for audit
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime         @updatedAt
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
-  contacts            Contact[]
-  scores              LeadScore[]
-  approvals           ApprovalDecision[]
-  enrichmentRuns      EnrichmentRun[]
-  messageDrafts       MessageDraft[]
-  attachments         RecommendedAttachment[]
-  duplicatesA         DuplicateCandidate[]    @relation("leadA")
-  duplicatesB         DuplicateCandidate[]    @relation("leadB")
-  exportItems         ExportBatchItem[]
-  evidenceSignals     EvidenceSignal[]
-  stageHistory        ProjectStageHistory[]
-  decisionChain       DecisionChainMember[]
-  productOpportunities ProductOpportunity[]
-  triggerEvents       TriggerEvent[]
+  contacts               Contact[]
+  scores                 LeadScore[]
+  approvals              ApprovalDecision[]
+  enrichmentRuns         EnrichmentRun[]
+  messageDrafts          MessageDraft[]
+  attachments            RecommendedAttachment[]
+  duplicatesA            DuplicateCandidate[]    @relation("leadA")
+  duplicatesB            DuplicateCandidate[]    @relation("leadB")
+  exportItems            ExportBatchItem[]
+  evidenceSignals        EvidenceSignal[]
+  stageHistory           ProjectStageHistory[]
+  decisionChain          DecisionChainMember[]
+  productOpportunities   ProductOpportunity[]
+  triggerEvents          TriggerEvent[]
   historicalRequirements HistoricalRequirement[]
-  accountProfile      AccountDemandProfile?
-  pilotOpportunities  PilotOpportunity[]
+  accountProfile         AccountDemandProfile?
+  pilotOpportunities     PilotOpportunity[]
+  outcomes               LeadOutcome[]
+  officialMatches        OfficialSourceMatch[]
+
+  @@index([opportunityKey])
+  @@index([leadClass])
 }
 
 model EvidenceSignal {
@@ -297,7 +394,25 @@ model EvidenceSignal {
   status                 String         @default("ACTIVE") // ACTIVE | DISMISSED | VERIFIED
   createdAt              DateTime       @default(now())
 
+  // --- v3 claim-level evidence. `sourceDate` above is a single fuzzy string;
+  // these separate WHEN IT WAS PUBLISHED from WHEN THE EVENT HAPPENS, which is
+  // what freshness actually depends on.
+  claimText        String? // the exact snippet the claim rests on
+  publishedDate    String?
+  accessedDate     String?
+  eventDate        String?
+  dateCertainty    String  @default("UNKNOWN") // EXACT | APPROXIMATE | UNKNOWN
+  canonicalUrl     String?
+  contentHash      String?
+  /// Signals sharing this key are one origin republished, not corroboration.
+  /// A wire story reprinted by six outlets must count once.
+  syndicationGroup String?
+  sourceRole       String  @default("UNKNOWN") // SourceRole
+  contradicted     Boolean @default(false)
+
   @@index([leadId])
+  @@index([syndicationGroup])
+  @@index([contentHash])
 }
 
 model ProjectStageHistory {
@@ -487,7 +602,26 @@ model LeadScore {
   subcomponents            String? // JSON: all 12 subcomponents + reasons
   confidence               Float          @default(0.5)
   rationale                String? // JSON string[]
+  /// What caused this score to be written — "Clay callback: 3 contacts",
+  /// "official source matched", "evidence corrected". A score that moved must
+  /// be traceable to the event that moved it, or a reviewer cannot tell a real
+  /// re-qualification from a bug.
+  changeReason             String?
   scoredAt                 DateTime       @default(now())
+
+  // --- v3 dimensions. The four columns above are the v2 blend, kept so the
+  // existing pages keep rendering; these are the model that actually decides.
+  accountFit         Int     @default(0) // /100
+  opportunityIntent  Int     @default(0) // /100
+  actionabilityScore Int     @default(0) // /100
+  evidenceConfidence Float   @default(0) // 0.00–1.00
+  overallPriority    Int     @default(0) // /100, after gates and caps
+  uncappedPriority   Int     @default(0) // /100, before caps
+  leadClass          String  @default("RESEARCH_ONLY")
+  scorePolicyVersion String  @default("v2")
+  /// JSON ScoreTrace: gates, caps, penalties, sub-scores, evidence components,
+  /// missing fields, Tier-A verdict and uplift. No opaque score is permitted.
+  scoreTrace         String?
 
   @@index([leadId])
 }
@@ -575,23 +709,23 @@ model AppSetting {
 // A single industry classification code in some system (NIC 2025 / NIC 2008 /
 // ISIC / NAICS / SIC). Seeded from a curated high-fit set, not scraped.
 model IndustryCode {
-  id                  String   @id @default(cuid())
-  system              String // IndustrySystem
-  version             String? // e.g. "2025"
-  section             String?
-  division            String?
-  group               String?
-  class               String?
-  subclass            String?
-  code                String
-  description         String
-  parentCode          String?
-  countryApplicability String  @default("IN") // ISO-2 or "GLOBAL"
-  status              String   @default("ACTIVE") // ACTIVE | LEGACY
-  createdAt           DateTime @default(now())
+  id                   String   @id @default(cuid())
+  system               String // IndustrySystem
+  version              String? // e.g. "2025"
+  section              String?
+  division             String?
+  group                String?
+  class                String?
+  subclass             String?
+  code                 String
+  description          String
+  parentCode           String?
+  countryApplicability String   @default("IN") // ISO-2 or "GLOBAL"
+  status               String   @default("ACTIVE") // ACTIVE | LEGACY
+  createdAt            DateTime @default(now())
 
-  crosswalksFrom IndustryCrosswalk[]  @relation("xwalkFrom")
-  crosswalksTo   IndustryCrosswalk[]  @relation("xwalkTo")
+  crosswalksFrom IndustryCrosswalk[]   @relation("xwalkFrom")
+  crosswalksTo   IndustryCrosswalk[]   @relation("xwalkTo")
   productFits    ProductIndustryFit[]
   accounts       AccountIndustryCode[]
 
@@ -620,20 +754,20 @@ model IndustryCrosswalk {
 // Bridge from an industry class to an Ori-Plast product + expected demand.
 // Drives Industry-Code Universe campaigns and structural fit scoring.
 model ProductIndustryFit {
-  id                    String       @id @default(cuid())
-  industryCodeId        String
-  industryCode          IndustryCode @relation(fields: [industryCodeId], references: [id])
-  product               String // one of PRODUCT_CATEGORIES
-  customerRole          String? // e.g. "Buyer", "Contractor", "Distributor"
-  typicalRequirement    String?
-  requirementFrequency  String       @default("UNKNOWN") // DemandFrequency
-  orderPotentialBand    String       @default("UNKNOWN") // OpportunitySizeBand
-  seasonalPattern       String?
-  demandClass           String       @default("PROJECT") // DemandClass
-  fitScore              Int          @default(50) // 0–100 contribution weight
-  exclusionConditions   String?
-  recommendedCampaignType String     @default("INDUSTRY_CODE_UNIVERSE") // CampaignType
-  createdAt             DateTime     @default(now())
+  id                      String       @id @default(cuid())
+  industryCodeId          String
+  industryCode            IndustryCode @relation(fields: [industryCodeId], references: [id])
+  product                 String // one of PRODUCT_CATEGORIES
+  customerRole            String? // e.g. "Buyer", "Contractor", "Distributor"
+  typicalRequirement      String?
+  requirementFrequency    String       @default("UNKNOWN") // DemandFrequency
+  orderPotentialBand      String       @default("UNKNOWN") // OpportunitySizeBand
+  seasonalPattern         String?
+  demandClass             String       @default("PROJECT") // DemandClass
+  fitScore                Int          @default(50) // 0–100 contribution weight
+  exclusionConditions     String?
+  recommendedCampaignType String       @default("INDUSTRY_CODE_UNIVERSE") // CampaignType
+  createdAt               DateTime     @default(now())
 
   @@index([industryCodeId])
   @@index([product])
@@ -657,22 +791,22 @@ model AccountIndustryCode {
 
 // Provenance + consent for any ingestion into an Account (compliance layer).
 model SourceGovernance {
-  id                     String    @id @default(cuid())
-  companyId              String?
-  company                Company?  @relation(fields: [companyId], references: [id])
-  sourceType             String // AccountSourceType
-  sourceName             String
-  sourceUrl              String?
-  ownership              String? // who owns the source data
-  publicOrPrivate        String    @default("PUBLIC") // PUBLIC | PRIVATE
-  consentStatus          String    @default("UNKNOWN") // ConsentStatus
-  termsReviewed          Boolean   @default(false)
-  permittedUse           String?
-  retentionCategory      String?
+  id                      String    @id @default(cuid())
+  companyId               String?
+  company                 Company?  @relation(fields: [companyId], references: [id])
+  sourceType              String // AccountSourceType
+  sourceName              String
+  sourceUrl               String?
+  ownership               String? // who owns the source data
+  publicOrPrivate         String    @default("PUBLIC") // PUBLIC | PRIVATE
+  consentStatus           String    @default("UNKNOWN") // ConsentStatus
+  termsReviewed           Boolean   @default(false)
+  permittedUse            String?
+  retentionCategory       String?
   contactSourceDisclosure String?
-  suppression            Boolean   @default(false) // opted-out — block outreach
-  lastVerifiedAt         DateTime?
-  createdAt              DateTime  @default(now())
+  suppression             Boolean   @default(false) // opted-out — block outreach
+  lastVerifiedAt          DateTime?
+  createdAt               DateTime  @default(now())
 
   @@index([companyId])
   @@index([sourceType])
@@ -681,28 +815,28 @@ model SourceGovernance {
 // Per-campaign performance rollup (funnel + cost + quality). One row per
 // campaign per snapshot date; recomputed from live data by campaignMetrics.ts.
 model CampaignMetric {
-  id              String            @id @default(cuid())
-  campaignId      String
-  campaign        DiscoveryCampaign @relation(fields: [campaignId], references: [id])
-  snapshotDate    String // YYYY-MM-DD (day-grained; unique per campaign)
-  universeRecords Int               @default(0)
-  prospects       Int               @default(0)
-  leads           Int               @default(0)
-  qualified       Int               @default(0)
-  hot             Int               @default(0)
-  enriched        Int               @default(0)
-  quotationsReq   Int               @default(0)
-  quotationsSent  Int               @default(0)
-  orders          Int               @default(0)
-  revenue         Float?
-  grossMargin     Float?
-  creditCost      Float             @default(0)
-  researchHours   Float?
-  fieldCost       Float?
-  eventCost       Float?
-  duplicateRate   Float             @default(0)
-  falsePositiveRate Float           @default(0)
-  computedAt      DateTime          @default(now())
+  id                String            @id @default(cuid())
+  campaignId        String
+  campaign          DiscoveryCampaign @relation(fields: [campaignId], references: [id])
+  snapshotDate      String // YYYY-MM-DD (day-grained; unique per campaign)
+  universeRecords   Int               @default(0)
+  prospects         Int               @default(0)
+  leads             Int               @default(0)
+  qualified         Int               @default(0)
+  hot               Int               @default(0)
+  enriched          Int               @default(0)
+  quotationsReq     Int               @default(0)
+  quotationsSent    Int               @default(0)
+  orders            Int               @default(0)
+  revenue           Float?
+  grossMargin       Float?
+  creditCost        Float             @default(0)
+  researchHours     Float?
+  fieldCost         Float?
+  eventCost         Float?
+  duplicateRate     Float             @default(0)
+  falsePositiveRate Float             @default(0)
+  computedAt        DateTime          @default(now())
 
   @@unique([campaignId, snapshotDate])
   @@index([campaignId])
@@ -742,6 +876,12 @@ model DirectoryRecord {
   company             String
   industryCode        String?
   geography           String?
+  /// Structured geography. `geography` above is the original free text; these
+  /// preserve what normalizeRow parsed, so promotion no longer has to guess a
+  /// country and default every record to India.
+  city                String?
+  state               String?
+  country             String?
   website             String?
   contactName         String?
   role                String?
@@ -764,25 +904,25 @@ model DirectoryRecord {
 // Registry of publication/media sources monitored for demand signals. Actual
 // signal collection is done by the WebCollector layer (Phase 5).
 model PublicationSource {
-  id               String   @id @default(cuid())
-  name             String   @unique
-  sector           String?
-  geography        String?
-  sourceTier       Int      @default(3) // 1–4
-  frequency        String? // e.g. "DAILY" | "WEEKLY" | "MONTHLY"
-  accessMethod     String   @default("SEARCH") // PublicationAccessMethod
-  rssAvailable     Boolean  @default(false)
-  rssUrl           String?
-  searchAvailable  Boolean  @default(true)
-  scrapingStatus   String   @default("UNCERTAIN") // PublicationScrapingStatus
-  loginRequired    Boolean  @default(false)
-  collectorType    String   @default("FIRECRAWL") // WebCollector collectorType
-  homepageUrl      String?
-  lastCheckedAt    DateTime?
-  signalYield      Int      @default(0)
-  qualifiedYield   Int      @default(0)
-  active           Boolean  @default(true)
-  createdAt        DateTime @default(now())
+  id              String    @id @default(cuid())
+  name            String    @unique
+  sector          String?
+  geography       String?
+  sourceTier      Int       @default(3) // 1–4
+  frequency       String? // e.g. "DAILY" | "WEEKLY" | "MONTHLY"
+  accessMethod    String    @default("SEARCH") // PublicationAccessMethod
+  rssAvailable    Boolean   @default(false)
+  rssUrl          String?
+  searchAvailable Boolean   @default(true)
+  scrapingStatus  String    @default("UNCERTAIN") // PublicationScrapingStatus
+  loginRequired   Boolean   @default(false)
+  collectorType   String    @default("FIRECRAWL") // WebCollector collectorType
+  homepageUrl     String?
+  lastCheckedAt   DateTime?
+  signalYield     Int       @default(0)
+  qualifiedYield  Int       @default(0)
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
 
   @@index([sector])
 }
@@ -793,21 +933,21 @@ model PublicationSource {
 
 // A geographic cluster of prospect accounts scored for field prospecting.
 model FieldCluster {
-  id               String         @id @default(cuid())
-  name             String
-  geography        String
-  clusterType      String // FieldClusterType
-  accountCount     Int            @default(0)
+  id                   String          @id @default(cuid())
+  name                 String
+  geography            String
+  clusterType          String // FieldClusterType
+  accountCount         Int             @default(0)
   productConcentration String? // JSON: dominant product categories
-  competitorPresence Boolean      @default(false)
-  existingCoverage Int            @default(0) // accounts already leads/customers
-  distanceScore    Int            @default(0) // 0–100 (higher = closer/denser)
-  opportunityScore Int            @default(0) // 0–100 estimated opportunity
-  coverageGap      Int            @default(0) // 0–100 (higher = more untapped)
-  priorityScore    Int            @default(0) // 0–100 blended rank
-  priorityRank     Int?
-  createdAt        DateTime       @default(now())
-  campaigns        FieldCampaign[]
+  competitorPresence   Boolean         @default(false)
+  existingCoverage     Int             @default(0) // accounts already leads/customers
+  distanceScore        Int             @default(0) // 0–100 (higher = closer/denser)
+  opportunityScore     Int             @default(0) // 0–100 estimated opportunity
+  coverageGap          Int             @default(0) // 0–100 (higher = more untapped)
+  priorityScore        Int             @default(0) // 0–100 blended rank
+  priorityRank         Int?
+  createdAt            DateTime        @default(now())
+  campaigns            FieldCampaign[]
 
   @@index([geography])
 }
@@ -838,27 +978,27 @@ model FieldCampaign {
 
 // One planned site visit within a field campaign.
 model FieldVisit {
-  id               String        @id @default(cuid())
-  campaignId       String
-  campaign         FieldCampaign @relation(fields: [campaignId], references: [id])
-  companyId        String?
-  company          Company?      @relation(fields: [companyId], references: [id])
-  siteName         String
-  address          String?
-  reason           String?
-  likelyProduct    String?
-  visitPriority    Int           @default(50) // 0–100
-  contactAvailable Boolean       @default(false)
-  personToAsk      String?
-  mapsLink         String? // only when legally available
-  openingQuestions String? // JSON list
-  cataloguesToCarry String? // JSON list
+  id                  String        @id @default(cuid())
+  campaignId          String
+  campaign            FieldCampaign @relation(fields: [campaignId], references: [id])
+  companyId           String?
+  company             Company?      @relation(fields: [companyId], references: [id])
+  siteName            String
+  address             String?
+  reason              String?
+  likelyProduct       String?
+  visitPriority       Int           @default(50) // 0–100
+  contactAvailable    Boolean       @default(false)
+  personToAsk         String?
+  mapsLink            String? // only when legally available
+  openingQuestions    String? // JSON list
+  cataloguesToCarry   String? // JSON list
   expectedDurationMin Int?
-  outcome          String        @default("PLANNED") // FieldVisitOutcome
-  outcomeNotes     String?
-  followUpDate     DateTime?
-  visitedAt        DateTime?
-  createdAt        DateTime      @default(now())
+  outcome             String        @default("PLANNED") // FieldVisitOutcome
+  outcomeNotes        String?
+  followUpDate        DateTime?
+  visitedAt           DateTime?
+  createdAt           DateTime      @default(now())
 
   @@index([campaignId])
   @@index([companyId])
@@ -866,27 +1006,27 @@ model FieldVisit {
 
 // A trade-fair / event campaign (PRE = plan & schedule, POST = follow-up).
 model EventCampaign {
-  id                   String      @id @default(cuid())
-  name                 String
-  location             String?
-  startDate            DateTime?
-  endDate              DateTime?
-  sector               String?
-  targetProducts       String? // JSON list
-  exhibitorListAvailable Boolean   @default(false)
-  visitorSource        String? // EventLeadSource
-  consentStatus        String      @default("UNKNOWN") // ConsentStatus
-  phase                String      @default("PRE") // EventPhase
-  companiesFound       Int         @default(0)
-  relevantCompanies    Int         @default(0)
-  contactsFound        Int         @default(0)
-  meetingsPlanned      Int         @default(0)
-  followUpsCompleted   Int         @default(0)
-  opportunitiesCreated Int         @default(0)
-  ordersGenerated      Int         @default(0)
-  owner                String?
-  createdAt            DateTime    @default(now())
-  leads                EventLead[]
+  id                     String      @id @default(cuid())
+  name                   String
+  location               String?
+  startDate              DateTime?
+  endDate                DateTime?
+  sector                 String?
+  targetProducts         String? // JSON list
+  exhibitorListAvailable Boolean     @default(false)
+  visitorSource          String? // EventLeadSource
+  consentStatus          String      @default("UNKNOWN") // ConsentStatus
+  phase                  String      @default("PRE") // EventPhase
+  companiesFound         Int         @default(0)
+  relevantCompanies      Int         @default(0)
+  contactsFound          Int         @default(0)
+  meetingsPlanned        Int         @default(0)
+  followUpsCompleted     Int         @default(0)
+  opportunitiesCreated   Int         @default(0)
+  ordersGenerated        Int         @default(0)
+  owner                  String?
+  createdAt              DateTime    @default(now())
+  leads                  EventLead[]
 
   @@index([phase])
 }
@@ -923,44 +1063,44 @@ model EventLead {
 // their job outputs are imported here; every collector records terms/robots
 // status, a rate limit, login requirement, and can be shut down (active flag).
 model WebCollector {
-  id             String          @id @default(cuid())
-  name           String          @unique
-  collectorType  String // CollectorType
-  domain         String?
-  allowedPaths   String? // JSON list
-  termsReviewed  Boolean         @default(false)
-  robotsStatus   String          @default("UNKNOWN") // RobotsStatus
-  loginRequired  Boolean         @default(false)
-  frequency      String? // e.g. "DAILY" | "WEEKLY"
-  rateLimitPerMin Int            @default(30)
-  schemaVersion  String          @default("1")
-  parserVersion  String          @default("1")
-  lastRunAt      DateTime?
-  recordsCollected Int           @default(0)
-  errorCount     Int            @default(0)
-  duplicateYield Int             @default(0)
-  qualifiedYield Int             @default(0)
-  active         Boolean         @default(true)
-  notes          String?
-  createdAt      DateTime        @default(now())
-  runs           CollectorRun[]
-  records        CollectorRecord[]
+  id               String            @id @default(cuid())
+  name             String            @unique
+  collectorType    String // CollectorType
+  domain           String?
+  allowedPaths     String? // JSON list
+  termsReviewed    Boolean           @default(false)
+  robotsStatus     String            @default("UNKNOWN") // RobotsStatus
+  loginRequired    Boolean           @default(false)
+  frequency        String? // e.g. "DAILY" | "WEEKLY"
+  rateLimitPerMin  Int               @default(30)
+  schemaVersion    String            @default("1")
+  parserVersion    String            @default("1")
+  lastRunAt        DateTime?
+  recordsCollected Int               @default(0)
+  errorCount       Int               @default(0)
+  duplicateYield   Int               @default(0)
+  qualifiedYield   Int               @default(0)
+  active           Boolean           @default(true)
+  notes            String?
+  createdAt        DateTime          @default(now())
+  runs             CollectorRun[]
+  records          CollectorRecord[]
 
   @@index([collectorType])
 }
 
 model CollectorRun {
-  id           String            @id @default(cuid())
-  collectorId  String
-  collector    WebCollector      @relation(fields: [collectorId], references: [id])
-  startedAt    DateTime          @default(now())
-  finishedAt   DateTime?
-  status       String            @default("RUNNING") // CollectorRunStatus
-  recordCount  Int               @default(0)
-  duplicateCount Int             @default(0)
+  id                String            @id @default(cuid())
+  collectorId       String
+  collector         WebCollector      @relation(fields: [collectorId], references: [id])
+  startedAt         DateTime          @default(now())
+  finishedAt        DateTime?
+  status            String            @default("RUNNING") // CollectorRunStatus
+  recordCount       Int               @default(0)
+  duplicateCount    Int               @default(0)
   schemaVersionSeen String?
-  error        String?
-  records      CollectorRecord[]
+  error             String?
+  records           CollectorRecord[]
 
   @@index([collectorId])
 }
@@ -969,24 +1109,24 @@ model CollectorRun {
 // are preserved. Promotion creates/links an Account (Universe Record) — no
 // enrichment — or a signal; deduped within the batch and against the universe.
 model CollectorRecord {
-  id                   String       @id @default(cuid())
-  collectorId          String
-  collector            WebCollector @relation(fields: [collectorId], references: [id])
-  runId                String
-  run                  CollectorRun @relation(fields: [runId], references: [id])
-  sourceUrl            String?
-  retrievedAt          DateTime?
-  rawJson              String? // preserved raw evidence
-  company              String?
-  title                String?
-  snippet              String?
-  signalType           String? // SignalType, when the item is a demand signal
-  geography            String?
-  dedupeKey            String
-  duplicateRisk        String       @default("NONE") // NONE | LOW | MEDIUM | HIGH
-  status               String       @default("NEW") // CollectorRecordStatus
-  promotedCompanyId    String?
-  createdAt            DateTime     @default(now())
+  id                String       @id @default(cuid())
+  collectorId       String
+  collector         WebCollector @relation(fields: [collectorId], references: [id])
+  runId             String
+  run               CollectorRun @relation(fields: [runId], references: [id])
+  sourceUrl         String?
+  retrievedAt       DateTime?
+  rawJson           String? // preserved raw evidence
+  company           String?
+  title             String?
+  snippet           String?
+  signalType        String? // SignalType, when the item is a demand signal
+  geography         String?
+  dedupeKey         String
+  duplicateRisk     String       @default("NONE") // NONE | LOW | MEDIUM | HIGH
+  status            String       @default("NEW") // CollectorRecordStatus
+  promotedCompanyId String?
+  createdAt         DateTime     @default(now())
 
   @@index([collectorId])
   @@index([runId])
@@ -1001,34 +1141,34 @@ model CollectorRecord {
 // data-quality warning; a LOGISTIC model is trained later (Phase 8) once enough
 // labelled accounts exist. Kept explainable — outputs carry top factors.
 model PropensityModel {
-  id                String    @id @default(cuid())
-  version           String    @unique
-  modelType         String    @default("RULE") // RULE | LOGISTIC
-  trainingDate      DateTime?
-  trainingRecordCount Int     @default(0)
-  features          String? // JSON list
-  targetVariable    String    @default("PROBABILITY_OF_QUALIFYING")
-  validationMetrics String? // JSON
-  weights           String? // JSON (rule weights or fitted coefficients)
-  isActive          Boolean   @default(false)
-  dataQualityWarning String?
-  createdAt         DateTime  @default(now())
+  id                  String    @id @default(cuid())
+  version             String    @unique
+  modelType           String    @default("RULE") // RULE | LOGISTIC
+  trainingDate        DateTime?
+  trainingRecordCount Int       @default(0)
+  features            String? // JSON list
+  targetVariable      String    @default("PROBABILITY_OF_QUALIFYING")
+  validationMetrics   String? // JSON
+  weights             String? // JSON (rule weights or fitted coefficients)
+  isActive            Boolean   @default(false)
+  dataQualityWarning  String?
+  createdAt           DateTime  @default(now())
 }
 
 // A propensity score snapshot for an account under a model version. Advisory
 // only — never sets an opportunity priority band or an Immediate-Hot status.
 model PropensityScoreSnapshot {
-  id                String   @id @default(cuid())
-  companyId         String
-  company           Company  @relation(fields: [companyId], references: [id])
-  modelVersion      String
-  propensityScore   Int // 0–100
-  probabilities     String // JSON: qualify/quote/firstOrder180/repeat/expectedOppValue/expectedAccountValue
+  id                 String   @id @default(cuid())
+  companyId          String
+  company            Company  @relation(fields: [companyId], references: [id])
+  modelVersion       String
+  propensityScore    Int // 0–100
+  probabilities      String // JSON: qualify/quote/firstOrder180/repeat/expectedOppValue/expectedAccountValue
   topPositiveFactors String // JSON list
   topNegativeFactors String // JSON list
-  confidence        Float    @default(0.5)
+  confidence         Float    @default(0.5)
   dataQualityWarning String?
-  createdAt         DateTime @default(now())
+  createdAt          DateTime @default(now())
 
   @@index([companyId])
   @@index([modelVersion])
@@ -1036,15 +1176,15 @@ model PropensityScoreSnapshot {
 
 // Referral / network-expansion edge between two accounts (Engine 9).
 model AccountRelationship {
-  id            String   @id @default(cuid())
-  fromCompanyId String
-  fromCompany   Company  @relation("relFrom", fields: [fromCompanyId], references: [id])
-  toCompanyId   String
-  toCompany     Company  @relation("relTo", fields: [toCompanyId], references: [id])
-  relationType  String // AccountRelationshipType
-  strength      String   @default("MEDIUM") // HIGH | MEDIUM | LOW
+  id             String   @id @default(cuid())
+  fromCompanyId  String
+  fromCompany    Company  @relation("relFrom", fields: [fromCompanyId], references: [id])
+  toCompanyId    String
+  toCompany      Company  @relation("relTo", fields: [toCompanyId], references: [id])
+  relationType   String // AccountRelationshipType
+  strength       String   @default("MEDIUM") // HIGH | MEDIUM | LOW
   sourceEvidence String?
-  createdAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
 
   @@unique([fromCompanyId, toCompanyId, relationType])
   @@index([fromCompanyId])
@@ -1071,4 +1211,247 @@ model AgentRecommendation {
 
   @@unique([queue, targetId])
   @@index([queue, status])
+}
+
+/// Auditable record of every account/opportunity merge, with enough state to
+/// undo one. Merges were previously irreversible: mergeLeads() re-parented
+/// child rows and rejected the loser with only a free-text note, so a wrong
+/// merge could not be unwound and the reviewer had no way to see what moved.
+model MergeEvent {
+  id            String    @id @default(cuid())
+  /// ACCOUNT | OPPORTUNITY
+  entityType    String
+  /// The surviving row.
+  keepId        String
+  /// The row merged away.
+  mergedId      String
+  confidence    String    @default("HIGH") // NONE | LOW | MEDIUM | HIGH
+  matchedFields String? // JSON string[]
+  /// JSON snapshot of the fields the merge overwrote on the survivor, plus the
+  /// child-row ids that were re-parented — everything undo needs.
+  undoPayload   String?
+  mergedBy      String    @default("SYSTEM") // SYSTEM | agent name | user
+  /// Set when a human reverses the merge.
+  undoneAt      DateTime?
+  undoneBy      String?
+  note          String?
+  createdAt     DateTime  @default(now())
+
+  @@index([entityType, keepId])
+  @@index([mergedId])
+  @@index([undoneAt])
+}
+
+/// Structured sales outcomes — the closed loop.
+///
+/// Without this the system optimises for what it can see (leads produced) rather
+/// than what matters (opportunities converted). One row per state transition, so
+/// the funnel is a timeline rather than a single mutable status: time-to-first-
+/// action and stage conversion rates are only derivable from the transitions.
+model LeadOutcome {
+  id             String         @id @default(cuid())
+  leadId         String
+  lead           DiscoveredLead @relation(fields: [leadId], references: [id])
+  /// OutcomeStage — APPROVED … ORDER_WON / LOST / NO_RESPONSE
+  stage          String
+  /// Structured reason, required for REJECTED and LOST so the loop can learn.
+  reason         String?
+  /// Free-text detail from the salesperson.
+  note           String?
+  /// Order value in INR, set on ORDER_WON.
+  orderValue     Float?
+  /// Gross margin percentage, set on ORDER_WON.
+  grossMarginPct Float?
+  recordedBy     String         @default("USER")
+  occurredAt     DateTime       @default(now())
+  createdAt      DateTime       @default(now())
+
+  @@index([leadId])
+  @@index([stage])
+  @@index([occurredAt])
+}
+
+/// Atomic credit reservation.
+///
+/// creditControl was check-then-act: it counted today's usage, compared it to
+/// the cap, and returned "allowed" — but nothing was written until the call
+/// completed. Two concurrent requests both read the same count and both
+/// proceeded, so a daily cap of 5 could spend 6 or more. A reservation is
+/// inserted BEFORE the external call under a unique constraint, so the counter
+/// moves at decision time rather than after the money is gone.
+model CreditReservation {
+  id        String    @id @default(cuid())
+  tool      String // ConnectorTool
+  action    String    @default("default")
+  /// The thing the credit is being spent on, so a reservation is traceable.
+  subjectId String?
+  /// YYYY-MM-DD, so the daily cap is a cheap indexed count.
+  usageDate String
+  /// Which cap this reservation draws down: DAILY | CAMPAIGN. A campaign budget
+  /// and a daily budget are separate ceilings and a spend can be subject to
+  /// both, so they cannot share a counter.
+  scope     String    @default("DAILY")
+  /// The cap's identity within its scope — the usage date for DAILY, the
+  /// campaign id for CAMPAIGN.
+  scopeKey  String    @default("")
+  /// Monotonic slot number within (tool, action, scope, scopeKey). The unique
+  /// constraint on it is what actually serialises concurrent reservations.
+  slot      Int
+  status    String    @default("RESERVED") // RESERVED | CONSUMED | RELEASED
+  /// What the caller expected to spend, and what it actually spent. A search
+  /// asking for 10 results and returning 3 must give 7 back.
+  estimatedUnits Int  @default(1)
+  actualUnits    Int?
+  /// Which campaign and run this spend belongs to, for cost-per-lead reporting.
+  campaignId String?
+  runId      String?
+  /// Set by a caller that may be retried. A repeat with the same key returns the
+  /// ORIGINAL reservation instead of taking a second slot, so a retried
+  /// scheduler run cannot double-spend.
+  idempotencyKey String? @unique
+  createdAt DateTime  @default(now())
+  settledAt DateTime?
+
+  @@unique([tool, action, scope, scopeKey, slot])
+  @@index([tool, usageDate, status])
+  @@index([scope, scopeKey, status])
+  @@index([subjectId])
+  @@index([campaignId])
+}
+
+/// Advisory lock for scheduled runs.
+///
+/// The scheduler had no mutual exclusion: two overlapping cron ticks both saw
+/// the same campaign as due (lastRunAt is only written when a run finishes) and
+/// both started it, doubling Tavily spend. Acquiring a lock row under a unique
+/// constraint makes the second tick a no-op.
+model SchedulerLock {
+  /// Lock name, e.g. "cron:tick" or "campaign:<id>".
+  name       String   @id
+  holder     String
+  acquiredAt DateTime @default(now())
+  /// A crashed holder must not wedge the scheduler forever.
+  expiresAt  DateTime
+
+  @@index([expiresAt])
+}
+
+/// Application user with a role.
+///
+/// The app previously had no authentication at all: every API route and page
+/// was reachable by anyone who could open the port, including the routes that
+/// spend Clay/Apollo credit and the one that approves enrichment.
+model AppUser {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  /// ADMIN | REVIEWER | SALES_USER
+  role         String    @default("SALES_USER")
+  /// scrypt hash; never the password itself.
+  passwordHash String
+  /// Per-user salt, stored alongside the hash.
+  passwordSalt String
+  active       Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([role])
+}
+
+/// A tender notice from an official procurement portal.
+///
+/// Kept as a first-class record rather than squeezed into RawSearchResult: a
+/// tender already IS a structured opportunity with a reference number, an
+/// issuing authority and a hard deadline, whereas a search result is an
+/// unstructured page that might mention one. Flattening the two is what let
+/// aggregator listings pose as opportunities in the first place.
+model TenderNotice {
+  id            String   @id @default(cuid())
+  /// Which adapter produced this — see TENDER_SOURCES.
+  sourceKey     String
+  /// LIVE_API | CRAWLED | IMPORTED | MANUAL_REVIEW
+  acquisition   String   @default("IMPORTED")
+  /// Normalised NIT/tender reference. Unique per source: re-syncing must update
+  /// rather than duplicate, which is the bug the raw-result queue already had.
+  referenceKey  String
+  referenceRaw  String?
+  title         String
+  authority     String?
+  /// Official detail page or document, when the source gives one.
+  url           String?
+  description   String?
+  /// ISO date. The single most valuable field a tender carries — it is what
+  /// makes freshness checkable instead of guessed.
+  closingDate   String?
+  publishedDate String?
+  valueText     String?
+  emdText       String?
+  state         String?
+  country       String   @default("India")
+  /// JSON string[] of matched Ori-Plast product categories.
+  productMatch  String?
+  /// Engine this tender was matched to, when relevance scoring found one.
+  engineType    String?
+  /// Why it was kept or skipped, for the research trace.
+  relevanceNote String?
+  relevant      Boolean  @default(false)
+  /// PENDING | PROMOTED | DISMISSED
+  status        String   @default("PENDING")
+  leadId        String?
+  raw           String?
+  fetchedAt     DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([sourceKey, referenceKey])
+  @@index([status])
+  @@index([closingDate])
+  @@index([relevant])
+}
+
+/// One execution of a tender-portal sync or import.
+model TenderSyncRun {
+  id          String    @id @default(cuid())
+  sourceKey   String
+  acquisition String
+  status      String    @default("RUNNING") // RUNNING | COMPLETED | FAILED
+  fetched     Int       @default(0)
+  created     Int       @default(0)
+  updated     Int       @default(0)
+  relevant    Int       @default(0)
+  error       String?
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  @@index([sourceKey])
+}
+
+/// One official-source candidate considered during Stage B recovery.
+///
+/// Rejections are kept, not just acceptances. "We searched, found the PHED
+/// tenders page, and it was a different NIT" is a finding a reviewer needs —
+/// without it, an unverified lead is indistinguishable from an unchecked one,
+/// which is exactly the ambiguity CAP_AGGREGATOR_UNVERIFIED was firing into.
+model OfficialSourceMatch {
+  id               String         @id @default(cuid())
+  leadId           String
+  lead             DiscoveredLead @relation(fields: [leadId], references: [id])
+  /// Set only when the match was accepted and became evidence.
+  evidenceSignalId String?
+  candidateUrl     String
+  candidateTitle   String?
+  accepted         Boolean        @default(false)
+  /// REFERENCE | ATTRIBUTES | SEMANTIC | CONFLICT | INSUFFICIENT
+  method           String
+  confidence       Float          @default(0)
+  /// JSON string[] — which attributes agreed.
+  matchedFields    String?
+  /// JSON string[] — which attributes disagreed. Any entry here is disqualifying.
+  conflicts        String?
+  reason           String
+  createdAt        DateTime       @default(now())
+
+  @@index([leadId])
+  @@index([accepted])
 }

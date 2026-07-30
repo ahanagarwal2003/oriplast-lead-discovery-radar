@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { FIELD_VISIT_OUTCOMES } from "@/lib/constants";
+import { withPermission } from "@/lib/routeGuard";
 
 // PATCH { outcome, outcomeNotes?, followUpDate? } → record a field-visit outcome.
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function patchHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const body = await req.json();
@@ -25,3 +26,5 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: e instanceof Error ? e.message : "Update failed" }, { status: 500 });
   }
 }
+
+export const PATCH = withPermission("field/visit/[id]", "PATCH", patchHandler);

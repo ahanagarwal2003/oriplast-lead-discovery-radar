@@ -6,6 +6,9 @@
 import { prisma } from "@/lib/prisma";
 import { engineConfig } from "@/lib/engines";
 import { generateQueryVariantsLLM } from "./llmInference";
+import { buildQueriesForEngine } from "./queryBuilder";
+import { validateQuery } from "./queryValidator";
+import { discoveryModeFor } from "@/lib/constants";
 
 export function substituteRunTimePlaceholders(query: string, now = new Date()): string {
   return query.replace(/\{year\}/g, String(now.getFullYear()));
@@ -21,26 +24,47 @@ export function buildVariantQuery(template: string, geography: string, productCa
 
 export async function generateVariantsForCampaign(campaignId: string) {
   const campaign = await prisma.discoveryCampaign.findUniqueOrThrow({ where: { id: campaignId } });
-  const config = engineConfig(campaign.engineType);
   const geographies: string[] = campaign.geographies ? JSON.parse(campaign.geographies) : [campaign.geography];
   const enabled: string[] | null = campaign.enabledVariantClasses ? JSON.parse(campaign.enabledVariantClasses) : null;
 
   let upserted = 0;
   for (const geography of geographies) {
-    for (const [variantClass, template] of Object.entries(config.variantTemplates)) {
-      if (enabled && !enabled.includes(variantClass)) continue;
-      const query = buildVariantQuery(template, geography, campaign.productCategory);
+    // Composed from the engine's signal pack rather than its one-line template:
+    // real product aliases, applications and buyer personas, with the engine's
+    // own negative terms appended. `config` still decides WHICH classes apply.
+    const built = buildQueriesForEngine(campaign.engineType, geography);
+    for (const q of built) {
+      if (enabled && !enabled.includes(q.variantClass)) continue;
+
+      // The composed path already applies most of these rules; running it
+      // through the validator anyway is what guarantees the two paths cannot
+      // drift, and records the same provenance for both.
+      const validated = validateQuery(q.query, {
+        engineType: campaign.engineType,
+        leadType: campaign.leadType,
+        geography,
+        productCategory: campaign.productCategory,
+        variantClass: q.variantClass,
+        source: "TEMPLATE",
+        intentRequired: discoveryModeFor(q.variantClass) === "OPPORTUNITY",
+      });
+      if (!validated.ok) continue;
+
+      const columns = {
+        query: validated.query,
+        basis: q.basis,
+        engineType: campaign.engineType,
+        productCategory: campaign.productCategory,
+        querySource: validated.source,
+        discoveryMode: discoveryModeFor(q.variantClass),
+        validationChanges: JSON.stringify(validated.changes),
+      };
       await prisma.campaignQueryVariant.upsert({
-        where: { campaignId_variantClass_geography: { campaignId, variantClass, geography } },
-        update: { query, engineType: campaign.engineType, productCategory: campaign.productCategory },
-        create: {
-          campaignId,
-          variantClass,
-          query,
-          geography,
-          productCategory: campaign.productCategory,
-          engineType: campaign.engineType,
+        where: {
+          campaignId_variantClass_geography_slot: { campaignId, variantClass: q.variantClass, geography, slot: q.slot },
         },
+        update: columns,
+        create: { campaignId, variantClass: q.variantClass, slot: q.slot, geography, ...columns },
       });
       upserted++;
     }
@@ -81,22 +105,51 @@ export async function generateVariantsForCampaignLLM(campaignId: string) {
   const llmBySlot = new Map(llm.map((v) => [`${v.variantClass}|${v.geography}`, v.query]));
   let upserted = 0;
   let llmCount = 0;
+  let rejected = 0;
   for (const geography of geographies) {
     for (const variantClass of classes) {
       const template = config.variantTemplates[variantClass as keyof typeof config.variantTemplates];
       const llmQuery = llmBySlot.get(`${variantClass}|${geography}`);
-      const query = llmQuery ?? (template ? buildVariantQuery(template, geography, campaign.productCategory) : null);
-      if (!query) continue;
+      const composed = llmQuery ?? (template ? buildVariantQuery(template, geography, campaign.productCategory) : null);
+      if (!composed) continue;
+
+      // The model's query goes through the same validator as a composed one.
+      // Before this, an LLM-authored query was stored verbatim: no geography
+      // requirement, no engine vocabulary, no negative terms, no length cap —
+      // and on an export campaign, nothing stopping it anchoring to India.
+      const validated = validateQuery(composed, {
+        engineType: campaign.engineType,
+        leadType: campaign.leadType,
+        geography,
+        productCategory: campaign.productCategory,
+        variantClass,
+        source: llmQuery ? "LLM" : "TEMPLATE",
+        intentRequired: discoveryModeFor(variantClass) === "OPPORTUNITY",
+      });
+
+      if (!validated.ok) {
+        rejected++;
+        continue;
+      }
       if (llmQuery) llmCount++;
+
+      const columns = {
+        query: validated.query,
+        engineType: campaign.engineType,
+        productCategory: campaign.productCategory,
+        querySource: validated.source,
+        discoveryMode: discoveryModeFor(variantClass),
+        validationChanges: JSON.stringify(validated.changes),
+      };
       await prisma.campaignQueryVariant.upsert({
-        where: { campaignId_variantClass_geography: { campaignId, variantClass, geography } },
-        update: { query, engineType: campaign.engineType, productCategory: campaign.productCategory },
-        create: { campaignId, variantClass, query, geography, productCategory: campaign.productCategory, engineType: campaign.engineType },
+        where: { campaignId_variantClass_geography_slot: { campaignId, variantClass, geography, slot: 0 } },
+        update: columns,
+        create: { campaignId, variantClass, slot: 0, geography, ...columns },
       });
       upserted++;
     }
   }
-  return { count: upserted, source: "LLM" as const, llmCount };
+  return { count: upserted, source: "LLM" as const, llmCount, rejected };
 }
 
 // Pick the variants to run this campaign execution: ACTIVE, least-recently-run first.

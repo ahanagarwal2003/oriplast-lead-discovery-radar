@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { promoteDirectoryRecord } from "@/services/directoryImport";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST → promote a directory record (or all UNREVIEWED records in an import) to
 // Account Universe Records. No paid enrichment is spent. `id` is a record id, or
 // an import id when { all: true }.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const body = await req.json().catch(() => ({}));
@@ -28,3 +29,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: e instanceof Error ? e.message : "Promotion failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("directories/[id]/promote", "POST", postHandler);

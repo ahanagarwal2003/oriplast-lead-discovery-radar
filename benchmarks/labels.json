@@ -1,0 +1,324 @@
+{
+  "asOfDate": "2026-07-26",
+  "labelCount": 53,
+  "labels": [
+    {
+      "caseId": "dom-002",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-003",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-27 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-004",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-16 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-005",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-19 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-006",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-20 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-007",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-17 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-008",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-009",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-010",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-25 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-011",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-19 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-012",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-013",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-014",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-015",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-016",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-017",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-17 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-018",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-019",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-20 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-020",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-021",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-022",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-023",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-19 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-024",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-26 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-025",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-19 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-026",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-20 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-027",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-19 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-028",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-17 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-029",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-030",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Deadline 2026-06-16 has passed as of 2026-07-26 with no verified extension or rebid — the prompt forbids Tier A/B for this case.",
+      "labelSource": "PROMPT_RULE"
+    },
+    {
+      "caseId": "dom-031",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-032",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-033",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-034",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-035",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-036",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-037",
+      "label": "RESEARCH_ONLY",
+      "reason": "Document-host upload (Scribd/SlideShare class) — not a buying trigger. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-045",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-053",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Social post without a proven product package or buyer route. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-055",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Social post without a proven product package or buyer route. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-067",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Social post without a proven product package or buyer route. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-076",
+      "label": "WATCHLIST_SIGNAL",
+      "reason": "Social post without a proven product package or buyer route. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "dom-103",
+      "label": "RESEARCH_ONLY",
+      "reason": "Aggregator search-result or category page, not a specific opportunity. Named in the prompt as a false positive.",
+      "labelSource": "PROMPT_SPEC"
+    },
+    {
+      "caseId": "rej-005",
+      "label": "REJECTED",
+      "reason": "Competing local pipe/fitting manufacturer; OEM intent not established.",
+      "labelSource": "HUMAN_WORKBOOK"
+    },
+    {
+      "caseId": "rej-006",
+      "label": "REJECTED",
+      "reason": "Competing Kenyan manufacturer across PVC, HDPE, PPR and conduit; no credible OEM buying signal.",
+      "labelSource": "HUMAN_WORKBOOK"
+    },
+    {
+      "caseId": "rej-007",
+      "label": "REJECTED",
+      "reason": "Own Top-Pipe manufacturing/distribution presence creates channel conflict; exact import requirement unclear.",
+      "labelSource": "HUMAN_WORKBOOK"
+    },
+    {
+      "caseId": "rej-008",
+      "label": "REJECTED",
+      "reason": "Major domestic PVC manufacturer; no current OEM/private-label requirement verified.",
+      "labelSource": "HUMAN_WORKBOOK"
+    },
+    {
+      "caseId": "rej-009",
+      "label": "REJECTED",
+      "reason": "Competing manufacturer; no credible OEM/private-label buying signal.",
+      "labelSource": "HUMAN_WORKBOOK"
+    },
+    {
+      "caseId": "rej-010",
+      "label": "REJECTED",
+      "reason": "Competing Omani pipe manufacturer; possible partnership but not direct importer lead.",
+      "labelSource": "HUMAN_WORKBOOK"
+    },
+    {
+      "caseId": "rej-011",
+      "label": "REJECTED",
+      "reason": "Competing Omani manufacturer; no verified OEM/private-label requirement.",
+      "labelSource": "HUMAN_WORKBOOK"
+    },
+    {
+      "caseId": "rej-012",
+      "label": "REJECTED",
+      "reason": "Competing/brand manufacturer; not qualified as importer/distributor target.",
+      "labelSource": "HUMAN_WORKBOOK"
+    },
+    {
+      "caseId": "rej-013",
+      "label": "REJECTED",
+      "reason": "Manufacturer; excluded unless private-label buying activity appears.",
+      "labelSource": "HUMAN_WORKBOOK"
+    },
+    {
+      "caseId": "rej-014",
+      "label": "REJECTED",
+      "reason": "UAE manufacturer; excluded as competitor.",
+      "labelSource": "HUMAN_WORKBOOK"
+    },
+    {
+      "caseId": "rej-015",
+      "label": "REJECTED",
+      "reason": "Large competing manufacturer; no credible OEM/private-label need found.",
+      "labelSource": "HUMAN_WORKBOOK"
+    }
+  ]
+}

@@ -1,0 +1,138 @@
+{
+  "generatedAt": null,
+  "asOfDate": "2026-07-26",
+  "note": "The old system's scores as shipped in the workbooks. Not a re-run — these ARE the before state.",
+  "caseCount": 150,
+  "scoredCaseCount": 139,
+  "scoreDistribution": {
+    "0-19": 0,
+    "20-39": 0,
+    "40-59": 3,
+    "60-74": 18,
+    "75-84": 60,
+    "85-100": 58
+  },
+  "highScoring": {
+    "atLeast75": 118,
+    "atLeast90": 45
+  },
+  "gatePassAt10": {
+    "rate": 0,
+    "passed": 0,
+    "of": 10
+  },
+  "gatePassAt25": {
+    "rate": 0,
+    "passed": 0,
+    "of": 25
+  },
+  "top10": [
+    {
+      "id": "dom-036",
+      "entity": "Tender Notice - Municipal Affairs - Government of West Bengal",
+      "oldScore": 100,
+      "failedGates": [
+        "GATE_FRESHNESS",
+        "GATE_CONCRETE_ACTION"
+      ]
+    },
+    {
+      "id": "dom-065",
+      "entity": "\"Kshamadevi Group is importing CK BIRLA Pipes and ...",
+      "oldScore": 100,
+      "failedGates": [
+        "GATE_CURRENT_TRIGGER",
+        "GATE_FRESHNESS",
+        "GATE_CREDIBLE_EVIDENCE",
+        "GATE_CONCRETE_ACTION"
+      ]
+    },
+    {
+      "id": "dom-066",
+      "entity": "#1 HDPE Pipes Manufacturer & Supplier in Guwahati Assam",
+      "oldScore": 100,
+      "failedGates": [
+        "GATE_CURRENT_TRIGGER",
+        "GATE_FRESHNESS",
+        "GATE_CREDIBLE_EVIDENCE",
+        "GATE_CONCRETE_ACTION"
+      ]
+    },
+    {
+      "id": "dom-067",
+      "entity": "AMIRUDDIN KHAN‏ - ‏FOREMAN (MEP) PLUMBING & FIRE ...",
+      "oldScore": 100,
+      "failedGates": [
+        "GATE_FRESHNESS",
+        "GATE_CREDIBLE_EVIDENCE",
+        "GATE_CONCRETE_ACTION"
+      ]
+    },
+    {
+      "id": "dom-068",
+      "entity": "Ashirvad CPVC Pipe",
+      "oldScore": 100,
+      "failedGates": [
+        "GATE_CURRENT_TRIGGER",
+        "GATE_FRESHNESS",
+        "GATE_CREDIBLE_EVIDENCE",
+        "GATE_CONCRETE_ACTION"
+      ]
+    },
+    {
+      "id": "dom-069",
+      "entity": "Ashirvad PVC Pipes and Fittings Authorized Distributor ...",
+      "oldScore": 100,
+      "failedGates": [
+        "GATE_FRESHNESS",
+        "GATE_CREDIBLE_EVIDENCE",
+        "GATE_CONCRETE_ACTION"
+      ]
+    },
+    {
+      "id": "dom-070",
+      "entity": "Astral CPVC PRO Pipes and Fittings authorized supplier in ...",
+      "oldScore": 100,
+      "failedGates": [
+        "GATE_CURRENT_TRIGGER",
+        "GATE_FRESHNESS",
+        "GATE_CREDIBLE_EVIDENCE",
+        "GATE_CONCRETE_ACTION",
+        "GATE_NO_DISQUALIFIER"
+      ]
+    },
+    {
+      "id": "dom-071",
+      "entity": "Astral PVC Pipes & Fittings",
+      "oldScore": 100,
+      "failedGates": [
+        "GATE_CURRENT_TRIGGER",
+        "GATE_FRESHNESS",
+        "GATE_CREDIBLE_EVIDENCE",
+        "GATE_CONCRETE_ACTION"
+      ]
+    },
+    {
+      "id": "dom-072",
+      "entity": "CPVC & PVC Pipe Fittings",
+      "oldScore": 100,
+      "failedGates": [
+        "GATE_CURRENT_TRIGGER",
+        "GATE_FRESHNESS",
+        "GATE_CREDIBLE_EVIDENCE",
+        "GATE_CONCRETE_ACTION"
+      ]
+    },
+    {
+      "id": "dom-073",
+      "entity": "Engineered for Performance & Peace of Mind! KENTON cPVC ...",
+      "oldScore": 100,
+      "failedGates": [
+        "GATE_CURRENT_TRIGGER",
+        "GATE_FRESHNESS",
+        "GATE_CREDIBLE_EVIDENCE",
+        "GATE_CONCRETE_ACTION"
+      ]
+    }
+  ]
+}

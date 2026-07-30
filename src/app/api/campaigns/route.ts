@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { isLeadEngineType } from "@/lib/engines";
+import { engineConfig, isLeadEngineType } from "@/lib/engines";
+import { DISCOVERY_MODES, discoveryModeFor, type DiscoveryMode, type QueryVariantClass } from "@/lib/constants";
 import { generateVariantsForCampaign } from "@/services/queryVariants";
+import { withPermission } from "@/lib/routeGuard";
 
-export async function GET() {
+async function getHandler() {
   const campaigns = await prisma.discoveryCampaign.findMany({
     orderBy: [{ leadType: "asc" }, { name: "asc" }],
     include: { runs: { orderBy: { startedAt: "desc" }, take: 1 } },
@@ -11,7 +13,7 @@ export async function GET() {
   return NextResponse.json(campaigns);
 }
 
-export async function POST(req: NextRequest) {
+async function postHandler(req: NextRequest) {
   const body = await req.json();
   if (!body.geography?.trim?.() && !body.geographies?.trim?.()) {
     return NextResponse.json({ error: "Missing field: geographies" }, { status: 400 });
@@ -23,6 +25,25 @@ export async function POST(req: NextRequest) {
   }
   try {
     const engineType = isLeadEngineType(body.engineType) ? body.engineType : "DOMESTIC_PROJECT";
+
+    // Which discovery mode this campaign hunts in. Restricting the variant
+    // classes is what makes the choice real: an OPPORTUNITY campaign should not
+    // spend half its budget on dealer listings, and a TARGET_ACCOUNT one should
+    // not be judged for returning no tenders.
+    //
+    // "BOTH" leaves enabledVariantClasses null, which is the existing behaviour
+    // — every class the engine declares.
+    const requestedMode: string = typeof body.discoveryMode === "string" ? body.discoveryMode : "BOTH";
+    const mode = (DISCOVERY_MODES as readonly string[]).includes(requestedMode) ? (requestedMode as DiscoveryMode) : null;
+    const declared = Object.keys(engineConfig(engineType).variantTemplates) as QueryVariantClass[];
+    const enabledVariantClasses = mode ? declared.filter((c) => discoveryModeFor(c) === mode) : null;
+
+    if (mode && enabledVariantClasses!.length === 0) {
+      return NextResponse.json(
+        { error: `${engineType} declares no ${mode.toLowerCase().replace("_", " ")} query classes. Choose another engine or run it in both modes.` },
+        { status: 400 }
+      );
+    }
     const geographies = String(body.geographies ?? body.geography)
       .split(",")
       .map((g: string) => g.trim())
@@ -37,6 +58,7 @@ export async function POST(req: NextRequest) {
         productCategory: body.productCategory.trim(),
         customerType: body.customerType.trim(),
         queryTemplate: body.queryTemplate.trim(),
+        ...(enabledVariantClasses ? { enabledVariantClasses: JSON.stringify(enabledVariantClasses) } : {}),
         tool: "TAVILY",
         maxResults: Number(body.maxResults) || 20,
         minScoreThreshold: Number(body.minScoreThreshold) || 50,
@@ -50,3 +72,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: msg }, { status: 400 });
   }
 }
+
+export const GET = withPermission("campaigns", "GET", getHandler);
+
+export const POST = withPermission("campaigns", "POST", postHandler);

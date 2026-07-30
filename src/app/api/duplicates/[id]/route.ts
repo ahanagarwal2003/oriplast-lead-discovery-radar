@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { mergeLeads } from "@/services/deduplication";
+import { withPermission } from "@/lib/routeGuard";
 
 // resolution: MERGED keeps leadB (the older lead) and merges leadA into it;
 // DISMISSED marks the pair as not-a-duplicate.
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json();
   const candidate = await prisma.duplicateCandidate.findUniqueOrThrow({ where: { id } });
@@ -23,3 +24,5 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   return NextResponse.json({ ok: true });
 }
+
+export const POST = withPermission("duplicates/[id]", "POST", postHandler);

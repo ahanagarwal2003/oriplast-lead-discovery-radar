@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { EVENT_PHASES } from "@/lib/constants";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { name, location?, sector?, phase?, owner? } → create an event campaign.
-export async function POST(req: Request) {
+async function postHandler(req: Request) {
   try {
     const body = await req.json();
     const name = String(body.name ?? "").trim();
@@ -25,3 +26,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Create failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("events/create", "POST", postHandler);

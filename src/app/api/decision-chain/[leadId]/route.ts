@@ -3,9 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { DECISION_CHAIN_ROLES } from "@/lib/constants";
 import { rescoreLead } from "@/services/pipeline";
 import { recomputeEvidenceSummary } from "@/services/llmInference";
+import { withPermission } from "@/lib/routeGuard";
 
 // Add a decision-chain member manually; rescores the lead (Actionability moves).
-export async function POST(req: Request, { params }: { params: Promise<{ leadId: string }> }) {
+async function postHandler(req: Request, { params }: { params: Promise<{ leadId: string }> }) {
   const { leadId } = await params;
   try {
     const body = await req.json();
@@ -39,7 +40,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ leadId:
 }
 
 // Remove a manually-added member (id in body); LLM/RULES rows are managed by re-analysis.
-export async function DELETE(req: Request, { params }: { params: Promise<{ leadId: string }> }) {
+async function deleteHandler(req: Request, { params }: { params: Promise<{ leadId: string }> }) {
   const { leadId } = await params;
   try {
     const body = await req.json();
@@ -53,3 +54,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ leadI
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
 }
+
+export const POST = withPermission("decision-chain/[leadId]", "POST", postHandler);
+
+export const DELETE = withPermission("decision-chain/[leadId]", "DELETE", deleteHandler);

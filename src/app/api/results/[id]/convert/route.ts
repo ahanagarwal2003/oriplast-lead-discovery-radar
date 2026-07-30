@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { convertToLead } from "@/services/pipeline";
+import { withPermission } from "@/lib/routeGuard";
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
   try {
@@ -12,3 +13,5 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: e instanceof Error ? e.message : "Conversion failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("results/[id]/convert", "POST", postHandler);

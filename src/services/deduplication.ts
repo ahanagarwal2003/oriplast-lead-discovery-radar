@@ -3,6 +3,8 @@
 // (sources get merged); MEDIUM/LOW go to the duplicate review queue.
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+import { blockingKeysFor } from "./entityResolution";
 
 export interface DuplicateCheckInput {
   companyName?: string | null;
@@ -52,10 +54,27 @@ export function nameSimilarity(a: string, b: string): number {
 }
 
 export async function findDuplicates(input: DuplicateCheckInput): Promise<DuplicateMatch[]> {
+  // Blocking: fetch only leads that share a key with the input rather than the
+  // first 2000 leads in unspecified order. Past that ceiling the old version
+  // silently stopped detecting duplicates altogether.
+  const keys = blockingKeysFor({
+    name: input.companyName,
+    domain: input.domain,
+    email: input.email,
+    phone: input.phone,
+  });
+  const or: Prisma.DiscoveredLeadWhereInput[] = [];
+  if (keys.nameKey) or.push({ company: { nameKey: keys.nameKey } });
+  if (keys.domainKey) or.push({ company: { domainKey: keys.domainKey } });
+  if (keys.emailKey) or.push({ OR: [{ email: input.email ?? undefined }, { company: { emailKey: keys.emailKey } }] });
+  if (keys.phoneKey) or.push({ company: { phoneKey: keys.phoneKey } });
+  if (input.sourceUrl) or.push({ sourceUrls: { contains: input.sourceUrl } });
+  if (or.length === 0) return [];
+
   const candidates = await prisma.discoveredLead.findMany({
-    where: { status: { not: "REJECTED" } },
+    where: { status: { not: "REJECTED" }, OR: or },
     include: { company: true },
-    take: 2000,
+    take: 200,
   });
 
   const matches: DuplicateMatch[] = [];
@@ -120,6 +139,19 @@ export function highestRisk(matches: DuplicateMatch[]): "NONE" | "LOW" | "MEDIUM
   return "NONE";
 }
 
+/** Child tables re-parented by a merge, and how to move their rows back.
+ *  Keyed by table name so the undo payload stays readable in the database. */
+const MOVEABLE = {
+  contact: (ids: string[], leadId: string) => prisma.contact.updateMany({ where: { id: { in: ids } }, data: { leadId } }),
+  evidenceSignal: (ids: string[], leadId: string) => prisma.evidenceSignal.updateMany({ where: { id: { in: ids } }, data: { leadId } }),
+  decisionChainMember: (ids: string[], leadId: string) => prisma.decisionChainMember.updateMany({ where: { id: { in: ids } }, data: { leadId } }),
+  productOpportunity: (ids: string[], leadId: string) => prisma.productOpportunity.updateMany({ where: { id: { in: ids } }, data: { leadId } }),
+  historicalRequirement: (ids: string[], leadId: string) => prisma.historicalRequirement.updateMany({ where: { id: { in: ids } }, data: { leadId } }),
+  triggerEvent: (ids: string[], leadId: string) => prisma.triggerEvent.updateMany({ where: { id: { in: ids } }, data: { leadId } }),
+  pilotOpportunity: (ids: string[], leadId: string) => prisma.pilotOpportunity.updateMany({ where: { id: { in: ids } }, data: { leadId } }),
+  projectStageHistory: (ids: string[], leadId: string) => prisma.projectStageHistory.updateMany({ where: { id: { in: ids } }, data: { leadId } }),
+} as const;
+
 // Merge lead B (new/duplicate) into lead A (existing): union contact info and
 // source URLs, re-parent all evidence/chain/opportunity child rows, keep the
 // higher score, then reject B with an audit note.
@@ -128,6 +160,21 @@ export async function mergeLeads(keepId: string, mergeId: string) {
     prisma.discoveredLead.findUniqueOrThrow({ where: { id: keepId }, include: { accountProfile: true } }),
     prisma.discoveredLead.findUniqueOrThrow({ where: { id: mergeId }, include: { accountProfile: true } }),
   ]);
+
+  // Capture which child rows belong to the loser BEFORE re-parenting. After the
+  // merge they are indistinguishable from the survivor's own children, so undo
+  // would have no way to know what to move back.
+  const ids = async (rows: Promise<{ id: string }[]>) => (await rows).map((r) => r.id);
+  const moved: Record<string, string[]> = {
+    contact: await ids(prisma.contact.findMany({ where: { leadId: mergeId }, select: { id: true } })),
+    evidenceSignal: await ids(prisma.evidenceSignal.findMany({ where: { leadId: mergeId }, select: { id: true } })),
+    decisionChainMember: await ids(prisma.decisionChainMember.findMany({ where: { leadId: mergeId }, select: { id: true } })),
+    productOpportunity: await ids(prisma.productOpportunity.findMany({ where: { leadId: mergeId }, select: { id: true } })),
+    historicalRequirement: await ids(prisma.historicalRequirement.findMany({ where: { leadId: mergeId }, select: { id: true } })),
+    triggerEvent: await ids(prisma.triggerEvent.findMany({ where: { leadId: mergeId }, select: { id: true } })),
+    pilotOpportunity: await ids(prisma.pilotOpportunity.findMany({ where: { leadId: mergeId }, select: { id: true } })),
+    projectStageHistory: await ids(prisma.projectStageHistory.findMany({ where: { leadId: mergeId }, select: { id: true } })),
+  };
 
   const keepUrls: string[] = keep.sourceUrls ? JSON.parse(keep.sourceUrls) : [];
   const mergeUrls: string[] = merge.sourceUrls ? JSON.parse(merge.sourceUrls) : [];
@@ -168,7 +215,81 @@ export async function mergeLeads(keepId: string, mergeId: string) {
     }),
   ]);
 
+  // Record the merge so it can be reviewed and reversed. Previously a merge left
+  // only a free-text note on the loser, so a wrong merge was unrecoverable and
+  // nobody could see which child rows had moved.
+  await prisma.mergeEvent.create({
+    data: {
+      entityType: "OPPORTUNITY",
+      keepId,
+      mergedId: mergeId,
+      confidence: "HIGH",
+      matchedFields: JSON.stringify(["manualMerge"]),
+      undoPayload: JSON.stringify({
+        // What the survivor looked like before, so undo can restore it.
+        keepBefore: {
+          sourceUrls: keep.sourceUrls,
+          email: keep.email,
+          phone: keep.phone,
+          contactUrl: keep.contactUrl,
+          relevantPerson: keep.relevantPerson,
+          score: keep.score,
+          whyNow: keep.whyNow,
+          verificationNotes: keep.verificationNotes,
+        },
+        mergedBefore: {
+          status: merge.status,
+          verificationNotes: merge.verificationNotes,
+          duplicateConfidence: merge.duplicateConfidence,
+          evidenceCount: merge.evidenceCount,
+          independentSignalGroups: merge.independentSignalGroups,
+          tier12SignalCount: merge.tier12SignalCount,
+        },
+        movedChildRowIds: moved,
+      }),
+      note: `Merged lead ${mergeId} into ${keepId}`,
+    },
+  });
+
   // Recompute the survivor's evidence counters after re-parenting.
   const { recomputeEvidenceSummary } = await import("./llmInference");
   await recomputeEvidenceSummary(keepId);
+}
+
+/**
+ * Reverse a merge. Restores the survivor's overwritten fields, moves the
+ * re-parented child rows back, and un-rejects the loser.
+ *
+ * Only the rows this merge actually moved are returned, which is why the ids
+ * are captured at merge time rather than inferred afterwards — by then the
+ * survivor's children are indistinguishable from its original ones.
+ */
+export async function undoMerge(mergeEventId: string, undoneBy = "USER"): Promise<{ ok: true } | { ok: false; error: string }> {
+  const event = await prisma.mergeEvent.findUnique({ where: { id: mergeEventId } });
+  if (!event) return { ok: false, error: "Merge event not found." };
+  if (event.undoneAt) return { ok: false, error: "This merge has already been undone." };
+  if (!event.undoPayload) return { ok: false, error: "This merge has no undo payload recorded." };
+
+  const payload = JSON.parse(event.undoPayload) as {
+    keepBefore: Record<string, unknown>;
+    mergedBefore: Record<string, unknown>;
+    movedChildRowIds: Record<string, string[]>;
+  };
+
+  const moveBack = (table: keyof typeof MOVEABLE, ids: string[]) =>
+    ids.length ? [MOVEABLE[table](ids, event.mergedId)] : [];
+
+  await prisma.$transaction([
+    prisma.discoveredLead.update({ where: { id: event.keepId }, data: payload.keepBefore }),
+    prisma.discoveredLead.update({ where: { id: event.mergedId }, data: payload.mergedBefore }),
+    ...Object.entries(payload.movedChildRowIds).flatMap(([table, ids]) =>
+      table in MOVEABLE ? moveBack(table as keyof typeof MOVEABLE, ids) : []
+    ),
+    prisma.mergeEvent.update({ where: { id: mergeEventId }, data: { undoneAt: new Date(), undoneBy } }),
+  ]);
+
+  const { recomputeEvidenceSummary } = await import("./llmInference");
+  await recomputeEvidenceSummary(event.keepId);
+  await recomputeEvidenceSummary(event.mergedId);
+  return { ok: true };
 }

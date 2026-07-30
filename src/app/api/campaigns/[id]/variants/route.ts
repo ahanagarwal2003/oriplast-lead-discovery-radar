@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { generateVariantsForCampaignLLM } from "@/services/queryVariants";
+import { withPermission } from "@/lib/routeGuard";
 
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function getHandler(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const variants = await prisma.campaignQueryVariant.findMany({
     where: { campaignId: id },
@@ -11,7 +12,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   return NextResponse.json({ variants });
 }
 
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const result = await generateVariantsForCampaignLLM(id);
@@ -20,3 +21,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
 }
+
+export const GET = withPermission("campaigns/[id]/variants", "GET", getHandler);
+
+export const POST = withPermission("campaigns/[id]/variants", "POST", postHandler);

@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { promoteCollectorRecord } from "@/services/webCollectors";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST → promote a collector record to an Account Universe Record (no enrichment).
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   try {
     const result = await promoteCollectorRecord(id);
@@ -12,3 +13,5 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: e instanceof Error ? e.message : "Promotion failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("collectors/record/[id]/promote", "POST", postHandler);

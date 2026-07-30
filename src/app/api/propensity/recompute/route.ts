@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { recomputePropensity, recomputeAllPropensity } from "@/services/propensity";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { companyId } → recompute one account; { all: true } → recompute all.
-export async function POST(req: Request) {
+async function postHandler(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
     if (body.all) {
@@ -16,3 +17,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Recompute failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("propensity/recompute", "POST", postHandler);

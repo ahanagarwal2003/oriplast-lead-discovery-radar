@@ -33,6 +33,8 @@ export async function llmAnalyzeStructured(params: {
   // prequalification prefilter) can supply their own mock shape. Defaults to the
   // full lead-analysis mock for backward compatibility.
   mock?: () => unknown;
+  /** What the call is about, recorded on the credit reservation. */
+  subjectId?: string | null;
   // strict=true (default) uses grammar-constrained structured output. strict=false
   // is for schemas too large to compile into a grammar ("compiled grammar is too
   // large"): the schema is NOT sent to the API — the caller documents the shape in
@@ -56,6 +58,19 @@ export async function llmAnalyzeStructured(params: {
   const apiKey = apiKeyFor("LLM");
   if (!apiKey) return notConfigured("LLM");
 
+  // Reserve the daily LLM allowance BEFORE the call. Callers upstream do a
+  // read-only `checkDailyLimit`, which two concurrent requests both pass — so a
+  // cap of 200 could spend 210 under a batch. Reserving here, at the single
+  // point every LLM call funnels through, makes the cap hold whatever the
+  // caller does. A reservation that is never settled is released below.
+  const { reserveDailyCredit, settleCredit } = await import("./creditControl");
+  const reservation = await reserveDailyCredit("LLM", { action: params.action, subjectId: params.subjectId ?? null });
+  if (!reservation.allowed) {
+    await logConnectorCall({ tool: "LLM", action: params.action, success: false, error: reservation.reason, creditCost: 0 });
+    return { ok: false, error: reservation.reason };
+  }
+  const settle = (spent: boolean) => settleCredit(reservation.reservationId, spent);
+
   const started = Date.now();
   const strict = params.strict !== false;
   try {
@@ -76,11 +91,13 @@ export async function llmAnalyzeStructured(params: {
 
     if (res.stop_reason === "refusal") {
       const error = "LLM refused to analyze this content.";
+      await settle(true); // The refusal still consumed tokens.
       await logConnectorCall({ tool: "LLM", action: params.action, success: false, error, durationMs, creditCost });
       return { ok: false, error };
     }
     if (res.stop_reason === "max_tokens") {
       const error = "LLM output truncated (max_tokens) — analysis discarded.";
+      await settle(true); // Truncated output was still generated and billed.
       await logConnectorCall({ tool: "LLM", action: params.action, success: false, error, durationMs, creditCost });
       return { ok: false, error };
     }
@@ -94,10 +111,12 @@ export async function llmAnalyzeStructured(params: {
       data = JSON.parse(text);
     } catch {
       const error = "LLM returned non-JSON output despite structured format.";
+      await settle(true);
       await logConnectorCall({ tool: "LLM", action: params.action, success: false, error, durationMs, creditCost });
       return { ok: false, error };
     }
 
+    await settle(true);
     await logConnectorCall({
       tool: "LLM",
       action: params.action,
@@ -108,6 +127,8 @@ export async function llmAnalyzeStructured(params: {
     });
     return { ok: true, data, mock: false };
   } catch (e) {
+    // The request never landed, so the allowance goes back.
+    await settle(false);
     const durationMs = Date.now() - started;
     const error = e instanceof Error ? e.message : String(e);
     await logConnectorCall({ tool: "LLM", action: params.action, success: false, error, durationMs, creditCost: 0 });

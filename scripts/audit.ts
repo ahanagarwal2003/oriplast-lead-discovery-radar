@@ -229,8 +229,20 @@ async function main() {
   check("Account propensity scores within 0–100", badAccountProp === 0, badAccountProp ? `${badAccountProp} out of range` : undefined);
 
   // 15. v3 Phase 8 — regression model gate
+  // Two invariants, deliberately separate. More than one active model makes a
+  // propensity score ambiguous about which model produced it, so that is always
+  // a defect. Zero active models is NOT — a freshly migrated database has none
+  // until `ensureRuleModel` upserts the rule model on the first recompute, and
+  // asserting otherwise fails any unseeded database (CI's, for one) for holding
+  // a state the code is designed to reach. It becomes a defect only once a
+  // score exists that no active model can account for.
   const activeModels = await prisma.propensityModel.count({ where: { isActive: true } });
-  check("Exactly one active propensity model", activeModels === 1, `${activeModels} active`);
+  check("At most one active propensity model", activeModels <= 1, `${activeModels} active`);
+  check(
+    "Scored accounts have an active propensity model",
+    propAccounts.length === 0 || activeModels === 1,
+    `${propAccounts.length} scored account(s), ${activeModels} active`,
+  );
   // A LOGISTIC model must never be active without an adequate training set.
   const activeLogistic = await prisma.propensityModel.findFirst({ where: { isActive: true, modelType: "LOGISTIC" } });
   const logisticUndertrained = activeLogistic && activeLogistic.trainingRecordCount < 200;
@@ -308,6 +320,39 @@ async function main() {
     if (approved === 0) enrichedWithoutApproval++;
   }
   check("Every enriched lead has a human ENRICH_APPROVE decision", enrichedWithoutApproval === 0, enrichedWithoutApproval ? `${enrichedWithoutApproval} enriched w/o approval` : undefined);
+
+  // ---- Phase 4: entity resolution integrity.
+  // An account with no nameKey is invisible to every duplicate check, because
+  // blocking matches on shared keys and NULL shares nothing. This is the safety
+  // net for a future create-site that forgets accountKeyColumns().
+  const accountsWithoutKeys = await prisma.company.count({ where: { nameKey: null, NOT: { name: "" } } });
+  check("Every account has a name blocking key", accountsWithoutKeys === 0, accountsWithoutKeys ? `${accountsWithoutKeys} account(s) invisible to dedup — run scripts/backfill-keys.ts` : undefined);
+
+  // The India-default bug: a foreign city/state stamped as an Indian account.
+  const indianWithForeignState = await prisma.company.count({
+    where: { country: "India", state: { in: ["Kenya", "Bangladesh", "UAE", "Nigeria", "Oman", "Qatar", "Sri Lanka", "Nepal", "Tanzania", "Ghana", "Uganda"] } },
+  });
+  check("No account has India as country with a foreign state", indianWithForeignState === 0, indianWithForeignState ? `${indianWithForeignState} mis-localised account(s)` : undefined);
+
+  // Merges must remain reversible.
+  const merges = await prisma.mergeEvent.count({ where: { undoneAt: null, undoPayload: null } });
+  check("Every live merge has an undo payload", merges === 0, merges ? `${merges} irreversible merge(s)` : undefined);
+
+  // runCampaign used to insert a row per Tavily hit with no dedup, so re-running
+  // a campaign re-stored every URL it found — one had nine copies, and reviewers
+  // were judging the same page more than once. Guard against the regression.
+  const dupRaw = await prisma.$queryRawUnsafe<{ c: bigint }[]>(
+    `SELECT COALESCE(SUM(n-1),0) c FROM (
+       SELECT COUNT(*) n FROM RawSearchResult r
+       JOIN DiscoveryRun run ON run.id = r.runId
+       GROUP BY r.url, run.campaignId HAVING n > 1)`
+  );
+  const dupRawCount = Number(dupRaw[0]?.c ?? 0);
+  check(
+    "No duplicate raw results within a campaign",
+    dupRawCount === 0,
+    dupRawCount ? `${dupRawCount} redundant row(s) — run scripts/dedupe-raw-results.ts` : undefined
+  );
 
   console.log(failures === 0 ? "\nAUDIT CLEAN" : `\nAUDIT FAILED: ${failures} check(s)`);
   if (failures > 0) process.exitCode = 1;

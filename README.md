@@ -100,6 +100,36 @@ Review Queue) and nothing downstream: Firecrawl, Clay, and Apollo credits are ne
 autonomously. Enrichment stays 100% human-approved. Leave `CRON_SECRET` blank for open local access;
 set it in production so only your cron can trigger runs.
 
+## Evaluation
+
+Four scripts, answering four different questions. They are separate because they
+fail separately, and because only two of them are free to run.
+
+| Command | Question | Cost |
+|---|---|---|
+| `npm run eval:leads` | Does scoring behave on the historical benchmark? | free |
+| `npm run benchmark:label` | How many human labels exist, and export/import them | free |
+| `npm run eval:live` | Is the repaired pipeline *correct* end to end — does a lead reload with the score it was given? | real credit, 2 campaigns |
+| `npm run eval:engines` | Which of the 14 engines actually *finds* live buying events, and where do the rest die? | real credit, 14 campaigns |
+
+```bash
+npm run eval:engines -- --dry-run                      # exact queries + cost ceiling, spends nothing
+npm run eval:engines -- --yes                          # run all 14
+npm run eval:engines -- --engines=PVCO,HDPE_MDPE --yes # narrow the set
+npm run eval:engines -- --cleanup                      # delete everything it created
+```
+
+`--yes` is required: fourteen engines against live providers is a decision, not a
+side effect of running a script. `--dry-run` prints the exact query every engine
+would issue, which is where a bad query is cheapest to catch.
+
+**No precision or recall figure comes out of any of these.** Both are defined
+against human labels, and `npm run benchmark:label status` will tell you there
+are none (0 of the 25 confirmed positives required). A Tier-A count is a count of
+leads that passed the gates — a statement about the rules, not about whether the
+lead was any good. Reporting the first as the second is the substitution this
+rebuild exists to stop.
+
 ## What is live vs stubbed
 
 | Connector | Status |

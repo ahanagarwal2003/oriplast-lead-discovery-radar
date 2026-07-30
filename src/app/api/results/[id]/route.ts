@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { withPermission } from "@/lib/routeGuard";
 
 // Reject / watchlist a raw search result without converting it.
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function patchHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json();
   if (!["REJECTED", "WATCHLIST", "NEW"].includes(body.processingStatus)) {
@@ -14,3 +15,5 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   });
   return NextResponse.json(result);
 }
+
+export const PATCH = withPermission("results/[id]", "PATCH", patchHandler);

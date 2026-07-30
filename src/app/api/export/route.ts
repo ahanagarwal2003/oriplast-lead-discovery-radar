@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildExport } from "@/services/export";
+import { withPermission } from "@/lib/routeGuard";
 
-export async function POST(req: NextRequest) {
+async function postHandler(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const format = body.format === "XLSX" ? "XLSX" : "CSV";
   const leadIds: string[] | undefined = Array.isArray(body.leadIds) && body.leadIds.length ? body.leadIds : undefined;
@@ -19,3 +20,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Export failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("export", "POST", postHandler);

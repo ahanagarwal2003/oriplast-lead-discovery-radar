@@ -2,6 +2,20 @@
 // consume enrichment credits. Pure logic, no API calls.
 
 import { engineConfig } from "@/lib/engines";
+import { matchesCompetitorTerms, matchesHighIntent, signalPack, GENERIC_NEGATIVES } from "@/lib/signalPacks";
+import { assessSource, isCompetitorDomain } from "@/lib/constants";
+
+/**
+ * Whole-word match.
+ *
+ * Substring matching rejected real leads on page furniture: a snippet
+ * containing the nav item "Jobs" matched the negative term "job", so official
+ * tender portals were being shelved because of their own menu bar.
+ */
+function containsWord(haystack: string, needle: string): boolean {
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(haystack);
+}
 
 // ------------------------------------------------------- Prequalification
 // Free rule-based filter applied to every raw search result BEFORE any credit
@@ -23,8 +37,28 @@ const SELLER_JUNK = [
   "manufacturer & exporter", "pipe manufacturer", "pipes manufacturer", "fittings manufacturer",
   "for sale", "buy online", "price list", "wholesale price", "b2b marketplace", "made in china",
 ];
-const STALE_ONLY = ["completed in 2019", "completed in 2020", "completed in 2021", "completed in 2022", "inaugurated in 2019", "inaugurated in 2020", "inaugurated in 2021", "inaugurated in 2022", "was built in"];
-const FRESH_HINTS = ["2026", "2027", "announced", "upcoming", "will", "to be", "expansion", "tender", "seeking", "hiring", "new"];
+// Staleness is relative, never a hardcoded year list. The previous version
+// enumerated "completed in 2019".."completed in 2022", so from 2023 onward it
+// silently matched nothing and freshness filtering quietly stopped working.
+const COMPLETION_VERBS = "completed|inaugurated|commissioned|opened|finished|delivered|handed over";
+const STALE_YEAR_CUTOFF_YEARS = 3;
+
+/** Text describing something finished more than `cutoffYears` ago. */
+export function mentionsStaleCompletion(text: string, now = new Date(), cutoffYears = STALE_YEAR_CUTOFF_YEARS): boolean {
+  const cutoff = now.getFullYear() - cutoffYears;
+  const re = new RegExp(`\\b(?:${COMPLETION_VERBS})\\b[^.]{0,20}?\\b(19|20)(\\d{2})\\b`, "gi");
+  for (const m of text.matchAll(re)) {
+    if (Number(`${m[1]}${m[2]}`) <= cutoff) return true;
+  }
+  return /\bwas built in\b/i.test(text);
+}
+
+/** Forward-looking or current-activity language. */
+export function mentionsFreshSignal(text: string, now = new Date()): boolean {
+  const years = [now.getFullYear(), now.getFullYear() + 1].map(String);
+  if (years.some((y) => text.includes(y))) return true;
+  return /\b(announced|upcoming|will|to be|expansion|tender|seeking|hiring|new|underway|ongoing|invites?|due)\b/i.test(text);
+}
 
 export function prequalifyResult(input: {
   title: string;
@@ -39,15 +73,55 @@ export function prequalifyResult(input: {
   if (JUNK_DOMAINS.some((d) => url.includes(d)) || JUNK_CONTENT.some((s) => text.includes(s))) {
     return { disposition: "REJECTED", reasons: ["Social/lifestyle/blog content — not a demand source"] };
   }
-  if (SELLER_JUNK.some((s) => text.includes(s))) {
+
+  // A competing manufacturer's own website, rejected on the domain before any
+  // paid step. The keyword seller filter below misses these: a page titled
+  // "PVC Pipe Manufacturers in Odisha" reads like a market listing, and one
+  // titled "Find Authorized Finolex Dealers" reads like a dealer directory.
+  // Both were prequalified in a live probe and would have spent extraction
+  // credit on a competitor.
+  //
+  // Matched on the registrable domain only. A page that MENTIONS Supreme or
+  // Astral is not a competitor page — a PHED approved-make list naming them is
+  // among the strongest buying signals there is.
+  if (isCompetitorDomain(input.url)) {
+    return { disposition: "REJECTED", reasons: ["Competing manufacturer's own website — sells these products, does not buy them"] };
+  }
+  // An official portal is never a seller. Assam's Jal Jeevan Mission tender page
+  // was being rejected as a "seller page" because its snippet read "notice
+  // regarding de-empanelment of HDPE pipe manufacturer and dealer/distributor" —
+  // that is a PHED approved-make notice, one of the strongest buying signals
+  // there is, and the seller filter was deleting it.
+  const source = assessSource(input.url);
+  const isOfficialSource = source.role === "OFFICIAL" || source.role === "PROJECT_OWNER";
+
+  if (!isOfficialSource && SELLER_JUNK.some((s) => containsWord(text, s))) {
     return { disposition: "REJECTED", reasons: ["Competitor / seller / marketplace page — sells pipes, does not buy them"] };
   }
   if (config.prequalKeywords.disqualify.some((k) => text.includes(k))) {
     return { disposition: "REJECTED", reasons: ["Engine disqualifier keyword matched"] };
   }
 
-  const isStale = STALE_ONLY.some((s) => text.includes(s));
-  const isFresh = FRESH_HINTS.some((s) => text.includes(s));
+  // Engine-specific filtering from the signal pack, rather than one generic
+  // keyword list shared by all nine engines.
+  const pack = signalPack(input.engineType);
+  const competitor = isOfficialSource ? null : matchesCompetitorTerms(input.engineType, text);
+  if (competitor) {
+    return { disposition: "REJECTED", reasons: [`Reads as a competitor/manufacturer for ${pack.engine} ("${competitor}") — sells rather than buys`] };
+  }
+  // Only ENGINE-SPECIFIC negatives are applied to page content. The shared
+  // generic list ("job", "training", "course", "price list") earns its keep as a
+  // search-query exclusion, but as a content filter it matches navigation and
+  // boilerplate rather than subject matter — it was rejecting government tender
+  // portals for having a careers link.
+  const specificNegatives = pack.negativeTerms.filter((t) => !GENERIC_NEGATIVES.includes(t));
+  const packNegative = specificNegatives.find((t) => containsWord(text, t));
+  if (packNegative && !isOfficialSource) {
+    return { disposition: "RESEARCH_RESULT", reasons: [`${pack.engine} negative term matched ("${packNegative}") — stored for research, not lead creation`] };
+  }
+
+  const isStale = mentionsStaleCompletion(text);
+  const isFresh = mentionsFreshSignal(text);
   if (isStale && !isFresh) {
     return { disposition: "HISTORICAL_EVIDENCE", reasons: ["Past project with no current activity — kept as historical evidence"] };
   }
@@ -64,6 +138,8 @@ export function prequalifyResult(input: {
 
   const reasons = ["Demand keywords matched"];
   if (isDirectory) reasons.push("Directory source — treat evidence as Tier 4");
+  const intent = matchesHighIntent(input.engineType, text);
+  if (intent.length) reasons.push(`High-intent phrase(s): ${intent.slice(0, 3).join("; ")}`);
   return { disposition: "PREQUALIFIED", reasons };
 }
 
@@ -84,7 +160,6 @@ export interface VerificationOutcome {
 
 const GOVT_ONLY_SIGNALS = ["government tender", "e-tender", "etender", "gem portal", "ministry of", "municipal tender", "nit no"];
 const PRIVATE_ROUTE_SIGNALS = ["epc", "contractor", "developer", "private", "consultant", "awarded to"];
-const STALE_SIGNALS = ["completed in 2019", "completed in 2020", "completed in 2021", "completed in 2022", "inaugurated in 2019", "inaugurated in 2020", "inaugurated in 2021", "inaugurated in 2022"];
 const IRRELEVANT_SIGNALS = ["tourist", "recipe", "movie", "cricket score", "top 10 places", "travel guide", "restaurant guide"];
 const EXPORT_PRODUCT_SIGNALS = ["pipe", "pvc", "cpvc", "hdpe", "plumbing", "fitting", "sanitaryware", "irrigation", "building material", "hardware", "water tank", "construction material"];
 
@@ -107,17 +182,24 @@ export function verifyLead(input: VerificationInput): VerificationOutcome {
   if (input.leadType === "EXPORT" && !EXPORT_PRODUCT_SIGNALS.some((s) => lower.includes(s))) {
     return { verdict: "REJECT", notes: ["Export company does not appear to handle relevant product categories."] };
   }
-  if (STALE_SIGNALS.some((s) => lower.includes(s))) {
+  if (mentionsStaleCompletion(lower)) {
     return { verdict: "REJECT", notes: ["Project appears old or already completed."] };
   }
 
+  // A government tender is an OPPORTUNITY, not a disqualifier. This previously
+  // hard-rejected any public procurement lacking private-route keywords, which
+  // deleted live official tenders — the single most valuable lead type — before
+  // they could be scored. Ori-Plast can bid directly, register as an approved
+  // vendor, or supply through the successful bidder. Route construction now
+  // happens in scoring; verification only records which routes look available.
   const govtHits = GOVT_ONLY_SIGNALS.some((s) => lower.includes(s));
   const privateRoute = PRIVATE_ROUTE_SIGNALS.some((s) => lower.includes(s));
-  if (govtHits && !privateRoute) {
-    return { verdict: "REJECT", notes: ["Government-only tender with no private contractor/EPC route."] };
-  }
-  if (govtHits && privateRoute) {
-    notes.push("Government project but a private contractor/EPC route exists — kept.");
+  if (govtHits) {
+    notes.push(
+      privateRoute
+        ? "Government project with an identified private contractor/EPC route."
+        : "Government procurement — route is direct bid or vendor registration; confirm the approved-make list."
+    );
   }
 
   if (!input.hasContactPath) {

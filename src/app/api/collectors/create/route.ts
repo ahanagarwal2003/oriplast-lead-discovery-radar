@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { COLLECTOR_TYPES, ROBOTS_STATUSES } from "@/lib/constants";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { name, collectorType, domain?, robotsStatus?, loginRequired?, termsReviewed?, rateLimitPerMin? }
-export async function POST(req: Request) {
+async function postHandler(req: Request) {
   try {
     const body = await req.json();
     const name = String(body.name ?? "").trim();
@@ -29,3 +30,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Create failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("collectors/create", "POST", postHandler);

@@ -24,7 +24,6 @@ import {
   CATALOGUE_BY_PRODUCT,
   STAGE_KEYWORD_RULES,
   STAGE_TO_WINDOW,
-  sourceTierForUrl,
   type LeadEngineType,
   type ProjectStage,
   type ProcurementWindow,
@@ -43,11 +42,15 @@ import {
   TRIANGULATION_ACTION,
   EXPORT_REVIEW_ACTION,
   FINAL_AUDIT_ACTION,
+  EVENT_MATCH_ACTION,
   AUX_LLM_ACTIONS,
 } from "./creditControl";
 import { matchProducts } from "./productMatching";
 import { normalizeDomain } from "./deduplication";
-import { mockPrequalify, mockQueryVariants, mockTriangulation, mockExportReview, mockFinalAudit } from "./mocks";
+import { toEvidenceCreateInput, PRESERVED_EVIDENCE_ORIGINS, type AssertedEvidence, type EvidenceSourceContext } from "./evidenceMapper";
+import type { OpportunityFingerprint } from "./opportunityFingerprint";
+import type { SemanticEventVerdict } from "./officialSourceMatch";
+import { mockPrequalify, mockQueryVariants, mockTriangulation, mockExportReview, mockFinalAudit, mockEventMatch } from "./mocks";
 
 // ------------------------------------------------------------------- Types
 
@@ -644,9 +647,31 @@ export interface PrequalInput {
   url: string;
 }
 
+/** Who is buying. A commercial posture — deliberately NOT where public-sector
+ *  status is recorded, because being public-sector says nothing about whether
+ *  there is a purchase to win. */
+export const PREQUAL_ROLES = ["BUYER", "SELLER", "DIRECTORY", "UNCLEAR"] as const;
+
+/** Who published/issues the opportunity. Independent of `role`: a PHED division
+ *  floating an NIT for uPVC pipe is issuerType GOVERNMENT and role BUYER. */
+export const PREQUAL_ISSUER_TYPES = ["PRIVATE", "GOVERNMENT", "PSU", "AGGREGATOR", "UNKNOWN"] as const;
+
+/** How Ori-Plast could actually reach the purchase. */
+export const PREQUAL_ROUTES = [
+  "DIRECT_BID",
+  "VENDOR_REGISTRATION",
+  "VIA_CONTRACTOR",
+  "CONSULTANT_SPEC",
+  "CHANNEL",
+  "NONE",
+  "UNKNOWN",
+] as const;
+
 export interface PrequalVerdict {
   relevant: boolean;
-  role: "BUYER" | "SELLER" | "DIRECTORY" | "GOVERNMENT" | "UNCLEAR";
+  role: (typeof PREQUAL_ROLES)[number];
+  issuerType: (typeof PREQUAL_ISSUER_TYPES)[number];
+  addressableRoute: (typeof PREQUAL_ROUTES)[number];
   entityType: string;
   companyName: string | null;
   likelyProducts: string[];
@@ -660,7 +685,9 @@ export interface PrequalVerdict {
 
 export const PREQUAL_SCHEMA = obj({
   relevant: bool,
-  role: en(["BUYER", "SELLER", "DIRECTORY", "GOVERNMENT", "UNCLEAR"]),
+  role: en([...PREQUAL_ROLES]),
+  issuerType: en([...PREQUAL_ISSUER_TYPES]),
+  addressableRoute: en([...PREQUAL_ROUTES]),
   entityType: en(["PROJECT", "COMPANY", "DISTRIBUTOR", "CONTRACTOR", "GOVERNMENT_BODY", "OTHER"]),
   companyName: strN,
   likelyProducts: arr(str, 8),
@@ -679,7 +706,10 @@ You see only a search-result title, URL and snippet — no page body. Decide whe
 - A company that MANUFACTURES or exports the same pipes/fittings is a SELLER / COMPETITOR — set role=SELLER, relevant=false. Phrases like "we manufacture", "our manufacturing facility", "manufacturer & exporter", "leading manufacturer" signal a competitor.
 - Directory listicles ("top 10 manufacturers"), marketplace category pages and "manufacturer & supplier" aggregators are role=DIRECTORY, relevant=false — unless the snippet names a specific buyer with a concrete demand signal.
 - A keyword mention of a product is NOT demand. Set relevant=true only when there is BOTH a plausible buyer identity AND a reason to expect a purchase: a live project, expansion, tender, new branch/warehouse, hiring, import activity, replacement, or recurring restocking.
-- Government-only tenders with no private/EPC route are weak: role=GOVERNMENT, relevant=false unless a private contractor/EPC is named.
+- WHO the buyer is and WHETHER there is business are two separate questions. Record the buyer's sector in issuerType (GOVERNMENT, PSU, PRIVATE, AGGREGATOR) and judge relevance on the purchase alone.
+- A government, PSU, PHED, water board, municipal, JJM/AMRUT, railway or infrastructure-authority buyer is a PRIME Ori-Plast customer, not a disqualification. Set role=BUYER, issuerType=GOVERNMENT (or PSU) and relevant=true whenever the scope covers pipes, fittings, tanks, drainage or water systems. Never set relevant=false merely because the buyer is public-sector or because no private contractor is named yet.
+- addressableRoute records how Ori-Plast reaches the purchase: DIRECT_BID (bid the tender), VENDOR_REGISTRATION (enlist as an approved make first), VIA_CONTRACTOR (the package is the awarded EPC's to source), CONSULTANT_SPEC (get specified before the BOQ freezes), CHANNEL (through a dealer/distributor), NONE (no route exists), UNKNOWN (cannot tell yet). Not knowing the contractor yet is UNKNOWN or VENDOR_REGISTRATION, never NONE.
+- Set relevant=false only for: product/scope irrelevant to Ori-Plast; the opportunity is expired or cancelled with no extension or rebid; Ori-Plast is ineligible and no indirect route exists; there is no real evidence of a purchase; or the page is a generic search/category listing rather than a specific opportunity.
 - firecrawlRecommended=true only when relevant is true AND extracting the page is likely to yield real evidence or contacts. Be conservative: this spends a credit.
 - preScore is 0-100 (your confidence this is a real, current buying opportunity). sourceTier is 1-4: 1=official project/owner/government/tender, 2=contractor/consultant/company announcement, 3=reputable business or trade media, 4=directory/aggregator/marketplace/unverified.
 - When unsure, prefer relevant=false with a clear rejectionReason. Never invent facts. Give rejectionReason when relevant=false; use null otherwise.`;
@@ -705,9 +735,23 @@ export function validatePrequal(raw: unknown): PrequalVerdict {
     const v = typeof n === "number" && Number.isFinite(n) ? Math.round(n) : fb;
     return Math.max(min, Math.min(max, v));
   };
+  // A model (or a stored verdict) that still answers with the old GOVERNMENT
+  // role is saying "public-sector buyer", which is exactly what issuerType is
+  // for. Translate rather than coerce to UNCLEAR: dropping it to UNCLEAR would
+  // reintroduce the deletion this change exists to stop.
+  const legacyGovernment = r.role === "GOVERNMENT";
+  const role = legacyGovernment ? "BUYER" : inList(r.role, [...PREQUAL_ROLES]) ? (r.role as PrequalVerdict["role"]) : "UNCLEAR";
+  const issuerType = inList(r.issuerType, [...PREQUAL_ISSUER_TYPES])
+    ? (r.issuerType as PrequalVerdict["issuerType"])
+    : legacyGovernment || r.entityType === "GOVERNMENT_BODY"
+      ? "GOVERNMENT"
+      : "UNKNOWN";
+
   return {
     relevant: r.relevant === true,
-    role: inList(r.role, ["BUYER", "SELLER", "DIRECTORY", "GOVERNMENT", "UNCLEAR"]) ? (r.role as PrequalVerdict["role"]) : "UNCLEAR",
+    role,
+    issuerType,
+    addressableRoute: inList(r.addressableRoute, [...PREQUAL_ROUTES]) ? (r.addressableRoute as PrequalVerdict["addressableRoute"]) : "UNKNOWN",
     entityType: optStr(r.entityType, 40) ?? "OTHER",
     companyName: optStr(r.companyName, 160),
     likelyProducts: (Array.isArray(r.likelyProducts) ? r.likelyProducts : [])
@@ -720,6 +764,78 @@ export function validatePrequal(raw: unknown): PrequalVerdict {
     firecrawlRecommended: r.firecrawlRecommended === true,
     reason: optStr(r.reason, 400) ?? "",
     rejectionReason: optStr(r.rejectionReason, 400),
+  };
+}
+
+// ------------------------------------------------- Event-identity comparison
+
+const EVENT_MATCH_SYSTEM = `You compare two records of a possible PROCUREMENT EVENT (a tender, RFQ, package or award) and decide whether they describe the SAME event.
+
+You are not judging quality, relevance or whether the event is a good lead. Only identity.
+
+Rules:
+- The same event means the same procurement action by the same buyer for the same scope. A different package, a different year's tender by the same department, or a different district's scheme is a DIFFERENT event.
+- Two records may use completely different wording for one event. Wording alone proves nothing either way.
+- A shared authority name is NOT sufficient: one department floats dozens of unrelated tenders.
+- If the records disagree on reference number, buyer, location or dates, they are different events.
+- When the evidence does not settle it, answer sameEvent=false. A missed match costs a search; a wrong match attaches the wrong tender to a lead.
+- confidence is 0-1: how certain you are of the answer you gave.`;
+
+const EVENT_MATCH_SCHEMA = obj({ sameEvent: bool, confidence: num01, reason: str });
+
+function describeEvent(label: string, fp: {
+  issuer: string | null; title: string | null; referenceRaw: string | null;
+  geography: string | null; products: string[]; publishedDate: string | null;
+  closingDate: string | null; valueText: string | null;
+}): string {
+  return [
+    `## ${label}`,
+    `Issuer/buyer: ${fp.issuer ?? "(unknown)"}`,
+    `Title: ${fp.title ?? "(unknown)"}`,
+    `Reference: ${fp.referenceRaw ?? "(none stated)"}`,
+    `Location: ${fp.geography ?? "(unknown)"}`,
+    `Products/materials: ${fp.products.join(", ") || "(unknown)"}`,
+    `Published: ${fp.publishedDate ?? "(unknown)"}`,
+    `Closing/deadline: ${fp.closingDate ?? "(unknown)"}`,
+    `Value: ${fp.valueText ?? "(unknown)"}`,
+  ].join("\n");
+}
+
+/**
+ * Ask Claude whether two records describe the same procurement event.
+ *
+ * Used only as a tie-break: the deterministic matcher decides on its own
+ * whenever a reference number or two agreeing attributes are available, and a
+ * CONFLICT is never sent here. Returns null when disabled, unconfigured, over
+ * budget or malformed — which leaves the candidate unmatched, the safe answer.
+ */
+export async function compareEventIdentity(
+  event: OpportunityFingerprint,
+  candidate: OpportunityFingerprint
+): Promise<SemanticEventVerdict | null> {
+  if (!(await getSettingBool("llmLeadReviewEnabled"))) return null;
+  if (!isConfigured("LLM")) return null;
+  const budget = await checkLeadReviewLimit();
+  if (!budget.allowed) return null;
+
+  const userContent = [describeEvent("Record A (the lead)", event), "", describeEvent("Record B (official candidate)", candidate)].join("\n");
+  const result = await llmAnalyzeStructured({
+    systemPrompt: EVENT_MATCH_SYSTEM,
+    userContent,
+    schema: EVENT_MATCH_SCHEMA as unknown as Record<string, unknown>,
+    action: EVENT_MATCH_ACTION,
+    requestSummary: `event match | ${(event.title ?? "").slice(0, 60)} vs ${(candidate.title ?? "").slice(0, 60)}`,
+    maxTokens: 384,
+    mock: () => mockEventMatch(userContent),
+  });
+  if (!result.ok) return null;
+
+  const r = (result.data ?? {}) as Record<string, unknown>;
+  const confidence = typeof r.confidence === "number" && Number.isFinite(r.confidence) ? Math.max(0, Math.min(1, r.confidence)) : 0;
+  return {
+    sameEvent: r.sameEvent === true,
+    confidence,
+    reason: optStr(r.reason, 400) ?? "",
   };
 }
 
@@ -1096,48 +1212,65 @@ export async function recomputeEvidenceSummary(leadId: string) {
   });
 }
 
+/** Extra context an analysis needs so the rows it writes match the rows that
+ *  were scored. Omitting it is safe — the defaults reproduce what the scorer
+ *  derives for a lead with no Stage B findings. */
+export interface ApplyAnalysisOptions {
+  /** Stage B confirmed the discovery domain belongs to the named entity. */
+  verifiedOfficialDomain?: boolean;
+  /** ISO date the source was fetched. Explicit so a re-run reproduces the row. */
+  accessedDate?: string;
+  /** Evidence recovered outside the analysis document — a matched official
+   *  source arrives here as a real signal rather than a boolean. */
+  extraEvidence?: { evidence: AssertedEvidence; source: EvidenceSourceContext }[];
+}
+
 // Persist a LeadAnalysis onto an existing lead. Idempotent: prior LLM/RULES
 // rows are replaced; MANUAL rows are always kept.
-export async function applyAnalysis(leadId: string, analysis: LeadAnalysis, source: "LLM" | "RULES") {
+//
+// Evidence goes through `evidenceMapper` and nowhere else. Writing the columns
+// by hand here is what dropped claimText, eventDate, dateCertainty, sourceRole
+// and six others on every conversion, so a reload scored different evidence
+// from the one the reviewer was shown.
+export async function applyAnalysis(
+  leadId: string,
+  analysis: LeadAnalysis,
+  source: "LLM" | "RULES",
+  opts?: ApplyAnalysisOptions
+) {
   const lead = await prisma.discoveredLead.findUniqueOrThrow({
     where: { id: leadId },
     include: { rawResult: true },
   });
   const sourceUrl = lead.rawResult?.url ?? (lead.sourceUrls ? (JSON.parse(lead.sourceUrls)[0] as string) : null);
-  const sourceDomain = sourceUrl ? normalizeDomain(sourceUrl) : null;
-  const tierInfo = sourceTierForUrl(sourceUrl);
 
+  const evidenceContext: EvidenceSourceContext = {
+    sourceUrl,
+    verifiedOfficialDomain: opts?.verifiedOfficialDomain ?? lead.verifiedOfficialDomain,
+    accessedDate: opts?.accessedDate ?? new Date().toISOString().slice(0, 10),
+    extractedBy: source,
+  };
+
+  const evidenceRows = [
+    ...analysis.evidenceSignals.map((s) => toEvidenceCreateInput(leadId, s, evidenceContext)),
+    ...(opts?.extraEvidence ?? []).map((e) => toEvidenceCreateInput(leadId, e.evidence, e.source)),
+  ];
+
+  // Re-analysis rebuilds what the extractor can rebuild. It must not delete a
+  // human's correction, nor a source Stage B went out and found: re-reading the
+  // discovery page cannot rediscover an official notice that page never linked
+  // to, so deleting RECOVERED rows here would silently undo verification.
+  const rebuildable = { leadId, extractedBy: { notIn: PRESERVED_EVIDENCE_ORIGINS } };
   const nonManual = { leadId, extractedBy: { not: "MANUAL" } };
   await prisma.$transaction([
-    prisma.evidenceSignal.deleteMany({ where: nonManual }),
+    prisma.evidenceSignal.deleteMany({ where: rebuildable }),
     prisma.decisionChainMember.deleteMany({ where: nonManual }),
     prisma.productOpportunity.deleteMany({ where: nonManual }),
     prisma.historicalRequirement.deleteMany({ where: nonManual }),
     prisma.triggerEvent.deleteMany({ where: { leadId } }),
   ]);
 
-  await prisma.evidenceSignal.createMany({
-    data: analysis.evidenceSignals.map((s) => ({
-      leadId,
-      signalType: s.signalType,
-      title: s.title,
-      description: s.description,
-      sourceUrl,
-      sourceDomain,
-      sourceDate: s.sourceDateText,
-      sourceTier: tierInfo.tier,
-      reliabilityScore: Math.round(tierInfo.baseReliability * (0.5 + s.confidence / 2)),
-      whatItProves: s.whatItProves,
-      productRelevance: s.productRelevance,
-      stageRelevance: s.stageRelevance,
-      timingRelevance: s.timingRelevance,
-      companyRelevance: s.companyRelevance,
-      confidence: s.confidence,
-      independentSignalGroup: s.independentGroupKey ?? sourceDomain,
-      factOrInference: s.factOrInference,
-      extractedBy: source,
-    })),
-  });
+  await prisma.evidenceSignal.createMany({ data: evidenceRows });
 
   await prisma.decisionChainMember.createMany({
     data: analysis.decisionChain.map((m) => ({

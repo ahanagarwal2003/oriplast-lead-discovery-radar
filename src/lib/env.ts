@@ -11,6 +11,10 @@ export function apiKeyFor(tool: ConnectorTool): string | undefined {
       return process.env.FIRECRAWL_API_KEY || undefined;
     case "LLM":
       return process.env.ANTHROPIC_API_KEY || undefined;
+    case "TENDER_PORTAL":
+      // data.gov.in is the only tender source needing a key; the import
+      // adapters need none.
+      return process.env.DATA_GOV_IN_API_KEY || undefined;
     case "CLAY":
       return process.env.CLAY_API_KEY || undefined;
     case "APOLLO":
@@ -46,5 +50,6 @@ export function keyPresence(): Record<ConnectorTool, boolean> {
     CLAY: Boolean(process.env.CLAY_API_KEY),
     APOLLO: Boolean(process.env.APOLLO_API_KEY),
     NIMBLE: Boolean(process.env.NIMBLE_API_KEY),
+    TENDER_PORTAL: Boolean(process.env.DATA_GOV_IN_API_KEY),
   };
 }

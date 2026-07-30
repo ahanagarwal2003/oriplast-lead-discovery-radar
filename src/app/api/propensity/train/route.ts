@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { trainLogisticModel, assessTrainingReadiness } from "@/services/regression";
+import { withPermission } from "@/lib/routeGuard";
 
 // POST { assessOnly? } → assess training readiness, and (unless assessOnly) train
 // a logistic model. Training is REFUSED unless the labelled-data gate passes.
-export async function POST(req: Request) {
+async function postHandler(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
     if (body.assessOnly) {
@@ -17,3 +18,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Train failed" }, { status: 500 });
   }
 }
+
+export const POST = withPermission("propensity/train", "POST", postHandler);

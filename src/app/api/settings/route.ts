@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAllSettings, setSetting } from "@/lib/settings";
 import { keyPresence, isMocked } from "@/lib/env";
+import { withPermission } from "@/lib/routeGuard";
 
-export async function GET() {
+async function getHandler() {
   const settings = await getAllSettings();
   return NextResponse.json({
     settings,
@@ -18,7 +19,10 @@ export async function GET() {
   });
 }
 
-export async function PUT(req: NextRequest) {
+async function putHandler(req: NextRequest) {
+  // Settings include the scoring thresholds and every credit cap, so a change
+  // here silently reclassifies the whole pipeline or unlocks spend.
+
   const body = await req.json();
   if (typeof body !== "object" || !body) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   for (const [key, value] of Object.entries(body)) {
@@ -26,3 +30,7 @@ export async function PUT(req: NextRequest) {
   }
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withPermission("settings", "GET", getHandler);
+
+export const PUT = withPermission("settings", "PUT", putHandler);

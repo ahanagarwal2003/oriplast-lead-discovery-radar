@@ -229,31 +229,66 @@ export function mockClayContacts(companyName: string) {
 
 // Mock LLM prequalification verdicts in the raw PREQUAL_SCHEMA shape (validated
 // by validatePrequal like a real response). Conservative by design: rejects only
-// clear competitor/manufacturer pages, directory listicles and government-only
-// tenders — every genuine buyer/distributor/project fixture is kept so the
-// mock pipeline still flows end-to-end.
+// clear competitor/manufacturer pages, directory listicles, expired
+// opportunities and pages with no Ori-Plast scope — every genuine
+// buyer/distributor/project/tender fixture is kept so the mock pipeline still
+// flows end-to-end.
 export function mockPrequalify(userContent: string): Record<string, unknown> {
   const idx = userContent.indexOf("## Search result");
   const lower = (idx >= 0 ? userContent.slice(idx) : userContent).toLowerCase();
 
   const SELLER = ["we manufacture", "our manufacturing facility", "manufacturer & exporter", "manufacturer and exporter", "leading manufacturer", "pipe manufacturer", "pipes manufacturer", "fittings manufacturer"];
   const DIRECTORY = ["top 10", "top 20", "manufacturer & supplier", "manufacturers & suppliers", "b2b marketplace"];
-  const GOV = ["government tender", "e-tender", "etender", "ministry of"];
+  const PUBLIC_BUYER = ["government tender", "e-tender", "etender", "ministry of", "phed", "public health engineering", "water board", "municipal", "jal jeevan", "amrut", "nagar nigam", "gem portal", "nit no"];
+  const PSU = ["psu", "limited (a government of india", "railway", "nhai", "ongc", "bhel", "gail"];
+  const ORIPLAST_SCOPE = ["pipe", "pipes", "pvc", "upvc", "cpvc", "hdpe", "mdpe", "swr", "drainage", "plumbing", "water supply", "fitting", "fittings", "tank", "duct", "hose", "irrigation"];
+  const EXPIRED = ["tender cancelled", "bid closed", "submission closed", "last date has passed", "tender closed"];
 
   if (SELLER.some((s) => lower.includes(s))) {
-    return { relevant: false, role: "SELLER", entityType: "COMPANY", companyName: null, likelyProducts: [], signalTypes: [], preScore: 5, sourceTier: 4, firecrawlRecommended: false, reason: "Page describes its own pipe manufacturing — a competitor, not a buyer (mock).", rejectionReason: "Competitor / manufacturer page (mock)." };
+    return { relevant: false, role: "SELLER", issuerType: "PRIVATE", addressableRoute: "NONE", entityType: "COMPANY", companyName: null, likelyProducts: [], signalTypes: [], preScore: 5, sourceTier: 4, firecrawlRecommended: false, reason: "Page describes its own pipe manufacturing — a competitor, not a buyer (mock).", rejectionReason: "Competitor / manufacturer page (mock)." };
   }
   if (DIRECTORY.some((s) => lower.includes(s))) {
-    return { relevant: false, role: "DIRECTORY", entityType: "OTHER", companyName: null, likelyProducts: [], signalTypes: [], preScore: 5, sourceTier: 4, firecrawlRecommended: false, reason: "Directory listicle / marketplace, not a specific buyer (mock).", rejectionReason: "Directory / listicle page (mock)." };
+    return { relevant: false, role: "DIRECTORY", issuerType: "AGGREGATOR", addressableRoute: "NONE", entityType: "OTHER", companyName: null, likelyProducts: [], signalTypes: [], preScore: 5, sourceTier: 4, firecrawlRecommended: false, reason: "Directory listicle / marketplace, not a specific buyer (mock).", rejectionReason: "Directory / listicle page (mock)." };
   }
-  if (GOV.some((s) => lower.includes(s))) {
-    return { relevant: false, role: "GOVERNMENT", entityType: "GOVERNMENT_BODY", companyName: null, likelyProducts: [], signalTypes: [], preScore: 8, sourceTier: 1, firecrawlRecommended: false, reason: "Government-only tender with no private route named (mock).", rejectionReason: "Government-only tender (mock)." };
+
+  // A public-sector buyer is a customer, not a disqualifier. It is rejected only
+  // for the reasons any buyer would be: nothing Ori-Plast makes, or an
+  // opportunity that has already closed.
+  const isPublic = PUBLIC_BUYER.some((s) => lower.includes(s));
+  const isPsu = PSU.some((s) => lower.includes(s));
+  if (isPublic || isPsu) {
+    const inScope = ORIPLAST_SCOPE.some((s) => lower.includes(s));
+    const expired = EXPIRED.some((s) => lower.includes(s));
+    if (!inScope) {
+      return { relevant: false, role: "BUYER", issuerType: isPsu ? "PSU" : "GOVERNMENT", addressableRoute: "NONE", entityType: "GOVERNMENT_BODY", companyName: null, likelyProducts: [], signalTypes: [], preScore: 5, sourceTier: 1, firecrawlRecommended: false, reason: "Public tender with no Ori-Plast product scope (mock).", rejectionReason: "Scope is not pipes, fittings, tanks or water systems (mock)." };
+    }
+    if (expired) {
+      return { relevant: false, role: "BUYER", issuerType: isPsu ? "PSU" : "GOVERNMENT", addressableRoute: "NONE", entityType: "GOVERNMENT_BODY", companyName: null, likelyProducts: [], signalTypes: [], preScore: 10, sourceTier: 1, firecrawlRecommended: false, reason: "Public tender that has already closed (mock).", rejectionReason: "Bid submission has closed with no extension or rebid (mock)." };
+    }
+    const namedContractor = ["awarded to", "epc contractor", "l&t", "megha engineering"].some((s) => lower.includes(s));
+    return {
+      relevant: true,
+      role: "BUYER",
+      issuerType: isPsu ? "PSU" : "GOVERNMENT",
+      addressableRoute: namedContractor ? "VIA_CONTRACTOR" : "DIRECT_BID",
+      entityType: "GOVERNMENT_BODY",
+      companyName: null,
+      likelyProducts: ["PVC/uPVC pipes", "HDPE pipes"],
+      signalTypes: ["PROCUREMENT_NOTICE"],
+      preScore: 70,
+      sourceTier: 1,
+      firecrawlRecommended: true,
+      reason: "Public-sector buyer procuring within Ori-Plast's scope — bid or register as an approved make (mock).",
+      rejectionReason: null,
+    };
   }
 
   const isDistributor = ["distributor", "importer", "wholesaler", "dealer", "stockist"].some((s) => lower.includes(s));
   return {
     relevant: true,
     role: "BUYER",
+    issuerType: "PRIVATE",
+    addressableRoute: isDistributor ? "CHANNEL" : "UNKNOWN",
     entityType: isDistributor ? "DISTRIBUTOR" : "PROJECT",
     companyName: null,
     likelyProducts: ["PVC/uPVC pipes", "CPVC pipes and fittings"],
@@ -324,6 +359,30 @@ export function mockFinalAudit(analysis: {
     return { decision: "PASS", reason: "Current demand with confirmed product fit (mock)." };
   }
   return { decision: "DEMOTE", reason: "Timing or product fit not clearly established (mock)." };
+}
+
+/**
+ * Mock event-identity comparison.
+ *
+ * Deliberately conservative in the same direction as the real prompt: it says
+ * "same event" only when the two records share a reference number that the
+ * deterministic matcher could not compare (one side had it in prose), and
+ * otherwise declines. A mock that cheerfully matched everything would make the
+ * offline tests prove the opposite of what they claim.
+ */
+export function mockEventMatch(userContent: string): Record<string, unknown> {
+  const sections = userContent.split("## Record B");
+  const a = (sections[0] ?? "").toLowerCase();
+  const b = (sections[1] ?? "").toLowerCase();
+  const refOf = (text: string) => text.match(/reference:\s*(.+)/)?.[1]?.trim() ?? "";
+  const refA = refOf(a);
+  const refB = refOf(b);
+  const stated = (r: string) => r && !r.startsWith("(");
+
+  if (stated(refA) && stated(refB) && refA === refB) {
+    return { sameEvent: true, confidence: 0.8, reason: "Both records cite the same reference (mock)." };
+  }
+  return { sameEvent: false, confidence: 0.5, reason: "No shared identifier established (mock)." };
 }
 
 // Mock LLM analyses in the raw LEAD_ANALYSIS_SCHEMA shape (validated by

@@ -45,6 +45,15 @@ export const LEAD_ENGINE_TYPES = [
   "SUCTION_HOSE",
   "TANKS",
   "PVCO",
+  // --- Product lines that discovery could not previously hunt for. Each has a
+  // materially different buyer, which is why they are engines rather than extra
+  // keywords on an existing one: a telecom operator buying PLB duct and a
+  // plumbing contractor buying SWR share no vocabulary, no route and no cycle.
+  "PLB_DUCT",
+  "BOREWELL_SYSTEMS",
+  "SWR_DRAINAGE",
+  "HDPE_MDPE",
+  "EPC_CONTRACTOR",
 ] as const;
 export type LeadEngineType = (typeof LEAD_ENGINE_TYPES)[number];
 
@@ -58,7 +67,45 @@ export const LEAD_ENGINE_LABELS: Record<LeadEngineType, string> = {
   SUCTION_HOSE: "Suction Hose",
   TANKS: "Water Tanks",
   PVCO: "PVCO / O-PVC Pipes",
+  PLB_DUCT: "PLB Ducts & Telecom Infrastructure",
+  BOREWELL_SYSTEMS: "Borewell & Column Pipe Systems",
+  SWR_DRAINAGE: "SWR Drainage Systems",
+  HDPE_MDPE: "HDPE / MDPE Pipe Systems",
+  EPC_CONTRACTOR: "EPC & Contractor Awards",
 };
+
+/**
+ * Engines that web search cannot supply, and must therefore not run on a
+ * schedule.
+ *
+ * Measured, not assumed. The fourteen-engine retrieval evaluation
+ * (`reports/ENGINE_RETRIEVAL_EVAL.md`, 2026-07-29) ran each engine against the
+ * geography and buyer its own signal pack names. These four returned **zero**
+ * usable results from six each: everything retrieved was a competitor's
+ * catalogue, a marketplace listing or a blog. The four newest engines, hunting
+ * the same web with the same machinery, prequalified 60% — so this is a property
+ * of what is published, not of the queries.
+ *
+ * They are NOT deleted, for two reasons. Ori-Plast sells these products, and a
+ * missing engine type would read as "this product line does not matter" while
+ * also orphaning every historical record that carries it. And the finding is
+ * "the indexed web does not carry this demand", which a directory import, a
+ * trade-association list, a field visit or a dealer locator can still answer.
+ *
+ * A human may still run one by hand. What stops is unattended spend: roughly 48
+ * Tavily credits per sweep buying nothing but competitors' own websites.
+ */
+export const ENGINES_WITHOUT_WEB_SUPPLY: Partial<Record<LeadEngineType, string>> = {
+  RECURRING_ACCOUNT: "0 of 6 usable. Dealers and distributors do not publish restocking; this demand is known from sales history and field visits, not search.",
+  HYDROPONICS: "0 of 6 usable. Returns hobby growing kits and equipment sellers — commercial polyhouse procurement is not published on the indexed web.",
+  PLANT_GUARD: "0 of 6 usable. Tea and afforestation guard procurement runs through estate and forest-department channels, not the open web.",
+  SUCTION_HOSE: "0 of 6 usable. A dealer-stocked commodity — every result was a seller's own catalogue. Belongs to the dealer channel, not opportunity discovery.",
+};
+
+/** Should the scheduler run this engine unattended? */
+export function hasWebSupply(engine: string | null | undefined): boolean {
+  return !engine || !(engine in ENGINES_WITHOUT_WEB_SUPPLY);
+}
 
 // ------------------------------------------------------------- Priority bands
 
@@ -288,15 +335,43 @@ export const SIGNAL_TYPE_LABELS: Record<SignalType, string> = {
   OTHER: "Other",
 };
 
-// Signal types that count as an explicit product/project requirement (NeedLikelihood).
+// Signal types that count as an explicit product/project requirement.
+//
+// DISTRIBUTOR_PRODUCT_LISTING was removed here: a page listing products for
+// sale proves the account stocks the category, never that it is buying now.
+// Counting it as explicit demand is the defect that let dealer catalogues score
+// like live tenders. It still contributes to Account Fit via
+// `evidenceOfPurchasing` — which is the dimension it actually belongs in.
+// IMPORT_EVIDENCE is a trigger: a recent or repeated shipment record is one of
+// the qualifying buying triggers, since it proves the buyer is sourcing this
+// category now. It is only as good as its date, which is why an undated import
+// still fails the freshness gate and takes CAP_UNKNOWN_SIGNAL_DATE.
 export const EXPLICIT_NEED_SIGNAL_TYPES: SignalType[] = [
   "PROCUREMENT_NOTICE",
   "VENDOR_REGISTRATION",
   "MEP_AWARD",
   "PLUMBING_AWARD",
   "PRODUCT_REQUIREMENT",
-  "DISTRIBUTOR_PRODUCT_LISTING",
   "SAPLING_PROCUREMENT",
+  "IMPORT_EVIDENCE",
+];
+
+/** Signals proving an active RFQ, tender, registration or repeat-buying
+ *  pattern — someone is evaluating suppliers right now. */
+export const ACTIVE_EVALUATION_SIGNAL_TYPES: SignalType[] = [
+  "PROCUREMENT_NOTICE",
+  "VENDOR_REGISTRATION",
+  "MEP_AWARD",
+  "PLUMBING_AWARD",
+  "CONTRACTOR_AWARD",
+  "IMPORT_EVIDENCE",
+  "PRODUCT_REQUIREMENT",
+];
+
+/** Signals that establish the account but never current demand. */
+export const LISTING_ONLY_SIGNAL_TYPES: SignalType[] = [
+  "DISTRIBUTOR_PRODUCT_LISTING",
+  "COMPETITOR_BRAND_LISTING",
 ];
 
 export const RELEVANCE_LEVELS = ["HIGH", "MEDIUM", "LOW", "NONE"] as const;
@@ -306,22 +381,241 @@ export const EVIDENCE_STATUSES = ["ACTIVE", "DISMISSED", "VERIFIED"] as const;
 
 // ---------------------------------------------------------- Source reliability
 
-// Tier 1: official/owner/government · Tier 2: contractor/consultant/industry
-// Tier 3: reputable media · Tier 4: aggregators/directories (default).
-export const SOURCE_TIER_RULES: { tier: 1 | 2 | 3 | 4; baseReliability: number; patterns: string[] }[] = [
-  { tier: 1, baseReliability: 90, patterns: [".gov.", ".gov/", ".nic.in", "rera", "sebi", "bseindia", "nseindia", "environmentclearance", "gem.gov", "eprocure"] },
-  { tier: 3, baseReliability: 65, patterns: ["economictimes", "business-standard", "livemint", "constructionworld", "moneycontrol", "thehindu", "timesofindia", "hindustantimes", "constructionweek", "zawya", "gulfnews", "khaleejtimes", "reuters", "bloomberg"] },
-  { tier: 4, baseReliability: 35, patterns: ["indiamart", "justdial", "tradeindia", "alibaba", "exportersindia", "yellowpages", "sulekha", "facebook.com", "instagram.com", "youtube.com", "pinterest", "quora", "reddit"] },
+// Source taxonomy v3.
+//
+//   Tier 1 — primary/authoritative: official portals, NIT/BOQ documents, project
+//            owner and authority sites, filings, official customs/trade records
+//   Tier 2 — strong secondary: credible trade press, recognised project
+//            databases, reputable business news, trade associations
+//   Tier 3 — discovery only: aggregators, directories, marketplaces, social,
+//            dealer/product listings, search-result snippets
+//   Tier 4 — weak/unverified: scraped mirrors, document hosts, content farms,
+//            untraceable PDFs, anything with no URL or no date
+//
+// The critical change from v2: an UNKNOWN domain is Tier 4, not Tier 2. v2
+// treated any unrecognised site as a trustworthy company website, which is how
+// dealer pages and competitor sites carried full-weight evidence into Hot leads.
+// A company's own site earns Tier 1 only once entity identity is verified
+// (Stage B sets `verifiedOfficialDomain`), which is why `sourceTierForUrl`
+// accepts that hint rather than guessing from the URL alone.
+
+export const SOURCE_ROLES = [
+  "OFFICIAL",
+  "PROJECT_OWNER",
+  "TRADE_PRESS",
+  "AGGREGATOR",
+  "DIRECTORY",
+  "MARKETPLACE",
+  "SOCIAL",
+  "DOC_HOST",
+  "UNKNOWN",
+] as const;
+export type SourceRole = (typeof SOURCE_ROLES)[number];
+
+export interface SourceAssessment {
+  tier: 1 | 2 | 3 | 4;
+  baseReliability: number;
+  role: SourceRole;
+  /** Aggregators may DISCOVER a lead but never confirm it when an official
+   *  source should exist. Drives CAP_AGGREGATOR_UNVERIFIED. */
+  isAggregator: boolean;
+  /** Content that is routinely syndicated verbatim; two such hits are one
+   *  source, not independent corroboration. */
+  isSyndicatable: boolean;
+  /** A search-results or category listing rather than a specific opportunity.
+   *  The prompt forbids these as the sole source for any scored claim. */
+  isSearchOrCategoryPage: boolean;
+}
+
+const SOURCE_PATTERNS: { role: SourceRole; tier: 1 | 2 | 3 | 4; baseReliability: number; patterns: string[] }[] = [
+  {
+    role: "OFFICIAL",
+    tier: 1,
+    baseReliability: 90,
+    // Host fragments only. Government TLD/SLD suffixes plus named official
+    // procurement platforms. Deliberately does NOT include bare tender
+    // vocabulary — every aggregator puts "tender" in its hostname too.
+    patterns: [
+      ".gov.", ".gov", ".nic.in", ".go.ke", ".go.tz", ".gob.", ".gouv.",
+      "eprocure", "gem.gov", "etenders.", "e-tenders.", "tenderwizard", "nprocure",
+      "bseindia", "nseindia", "environmentclearance", "parivesh", "rera.",
+    ],
+  },
+  {
+    role: "TRADE_PRESS",
+    tier: 2,
+    baseReliability: 65,
+    patterns: [
+      "economictimes", "business-standard", "livemint", "moneycontrol", "thehindu", "timesofindia",
+      "hindustantimes", "financialexpress", "constructionworld", "constructionweek", "projectstoday",
+      "themetrorailguy", "swarajyamag", "zawya", "gulfnews", "khaleejtimes", "arabianbusiness",
+      "reuters", "bloomberg", "thedailystar", "thebusinessstandard", "kathmandupost", "dailynews.lk",
+    ],
+  },
+  {
+    role: "AGGREGATOR",
+    tier: 3,
+    baseReliability: 35,
+    patterns: [
+      "tenderkart", "tendertiger", "tenderdetail", "bidassist", "tendersontime", "biddetail",
+      "railway-tenders", "tenderdetails", "globaltenders", "tendersinfo", "bidsinfo", "tender247",
+      "volza", "seair", "importgenius", "panjiva", "exportgenius", "zauba",
+    ],
+  },
+  {
+    role: "DIRECTORY",
+    tier: 3,
+    baseReliability: 30,
+    patterns: ["justdial", "yellowpages", "sulekha", "indiayellowpages", "kompass", "yelp", "tradeford"],
+  },
+  {
+    role: "MARKETPLACE",
+    tier: 3,
+    baseReliability: 25,
+    patterns: ["indiamart", "tradeindia", "alibaba", "exportersindia", "made-in-china", "amazon.", "flipkart", "udaan"],
+  },
+  {
+    role: "SOCIAL",
+    tier: 3,
+    baseReliability: 25,
+    patterns: ["linkedin.com", "facebook.com", "instagram.com", "youtube.com", "twitter.com", "x.com/", "pinterest", "quora", "reddit", "medium.com"],
+  },
+  {
+    role: "DOC_HOST",
+    tier: 4,
+    baseReliability: 15,
+    patterns: ["scribd.com", "slideshare.net", "docplayer", "issuu.com", "academia.edu", "researchgate", "coursehero", "studylib", "dokumen.pub", "vdocuments"],
+  },
 ];
 
-export function sourceTierForUrl(url: string | null | undefined): { tier: 1 | 2 | 3 | 4; baseReliability: number } {
-  if (!url) return { tier: 4, baseReliability: 35 };
+/** A results listing rather than a specific opportunity. Ranking these like
+ *  real tenders is one of the workbook failures the prompt calls out by name
+ *  ("an expired railway-tender search page scored 98"). */
+const SEARCH_PAGE_PATTERNS = [
+  "/search", "searchresult", "search-result", "/tenders/", "/tender-list", "/category/", "/categories/",
+  "?q=", "&q=", "?st=", "?keyword", "/browse/", "/listing/", "/list/", "/tag/", "/s?",
+];
+
+export function isSearchOrCategoryUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
   const lower = url.toLowerCase();
-  for (const rule of SOURCE_TIER_RULES) {
-    if (rule.patterns.some((p) => lower.includes(p))) return { tier: rule.tier, baseReliability: rule.baseReliability };
+  if (SEARCH_PAGE_PATTERNS.some((p) => lower.includes(p))) return true;
+  // A bare aggregator domain with no path is a landing page, not an opportunity.
+  try {
+    const u = new URL(lower.startsWith("http") ? lower : `https://${lower}`);
+    return u.pathname === "/" || u.pathname === "";
+  } catch {
+    return false;
   }
-  // Company/contractor/consultant own websites default to Tier 2.
-  return { tier: 2, baseReliability: 55 };
+}
+
+export function assessSource(
+  url: string | null | undefined,
+  opts?: {
+    /** Set once Stage B has confirmed this domain really belongs to the named
+     *  entity. Only then does a company's own site count as primary. */
+    verifiedOfficialDomain?: boolean;
+  }
+): SourceAssessment {
+  if (!url || !url.trim()) {
+    // No URL means the claim is not traceable at all.
+    return { tier: 4, baseReliability: 10, role: "UNKNOWN", isAggregator: false, isSyndicatable: false, isSearchOrCategoryPage: false };
+  }
+  const isSearchOrCategoryPage = isSearchOrCategoryUrl(url);
+
+  // Match the HOSTNAME only, never the whole URL. Matching the full URL makes
+  // path text decide authority: "e-tender" is a substring of the path segment
+  // "state-tenders", so tenderdetail.com/State-tenders/... was being graded a
+  // Tier-1 official portal. Aggregator paths are full of tender vocabulary;
+  // only the host says who published the page.
+  const host = registrableDomain(url) ?? url.toLowerCase();
+
+  for (const rule of SOURCE_PATTERNS) {
+    if (!rule.patterns.some((p) => host.includes(p))) continue;
+    const isAggregator = rule.role === "AGGREGATOR" || rule.role === "DIRECTORY" || rule.role === "MARKETPLACE";
+    return {
+      tier: rule.tier,
+      baseReliability: rule.baseReliability,
+      role: rule.role,
+      isAggregator,
+      isSyndicatable: rule.role === "TRADE_PRESS" || rule.role === "SOCIAL" || isAggregator,
+      isSearchOrCategoryPage,
+    };
+  }
+
+  // Verified entity site → primary. Everything else unrecognised → Tier 4.
+  // This default is deliberately pessimistic; v2's optimistic Tier-2 default is
+  // what let unknown dealer and competitor pages carry full-weight evidence.
+  return opts?.verifiedOfficialDomain
+    ? { tier: 1, baseReliability: 80, role: "PROJECT_OWNER", isAggregator: false, isSyndicatable: false, isSearchOrCategoryPage }
+    : { tier: 4, baseReliability: 30, role: "UNKNOWN", isAggregator: false, isSyndicatable: false, isSearchOrCategoryPage };
+}
+
+/** Back-compatible shim for callers that only need tier + reliability. */
+export function sourceTierForUrl(
+  url: string | null | undefined,
+  opts?: { verifiedOfficialDomain?: boolean }
+): { tier: 1 | 2 | 3 | 4; baseReliability: number } {
+  const a = assessSource(url, opts);
+  return { tier: a.tier, baseReliability: a.baseReliability };
+}
+
+/**
+ * Domains belonging to pipe manufacturers who compete with Ori-Plast.
+ *
+ * A live target-account probe returned four results and every one was a
+ * competitor: Finolex's dealer locator, Apollo's Odisha SEO page, Prince Pipes.
+ * Two were prequalified and would have spent extraction credit. Search
+ * "Odisha PVC pipe dealer" and manufacturers rank first, because they invest in
+ * ranking for exactly those terms; the dealers themselves rarely have sites
+ * that rank at all.
+ *
+ * Every domain verified to resolve. The stakes are the reverse of
+ * `officialDomains`: a wrong entry here REJECTS a real buyer, so anything that
+ * did not resolve was left out rather than guessed. `jains.com`, `dutron.com`
+ * and `prakashpipes.com` were dropped on that basis.
+ *
+ * Note this blocks the manufacturer's own site — not pages that merely mention
+ * the brand. A PHED approved-make list naming Supreme and Astral is one of the
+ * strongest buying signals there is, and must never be caught by this.
+ */
+export const COMPETITOR_DOMAINS = [
+  "finolexpipes.com",
+  "apollopipes.com",
+  "princeswr.com",
+  "astralpipes.com",
+  "supreme.co.in",
+  "ashirvadpipes.com",
+  "captainpipes.com",
+  "kisangroup.com",
+  // Added after a second live probe surfaced them in place of the first three.
+  // That is the point worth noting: this list cannot be completed. India has
+  // hundreds of pipe manufacturers, and general web search for "PVC pipe dealer
+  // <state>" is saturated with them — three of five results in the second probe
+  // were manufacturers not on this list. The list stops the known offenders
+  // cheaply; it is not a substitute for a better channel.
+  "kingpipe.in",
+  "fusionpipes.com",
+  "sudhakarind.com",
+] as const;
+
+/** Is this URL the website of a competing pipe manufacturer? */
+export function isCompetitorDomain(url: string | null | undefined): boolean {
+  if (!url?.trim()) return false;
+  const host = registrableDomain(url);
+  if (!host) return false;
+  return COMPETITOR_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
+}
+
+/** Registrable domain, for grouping signals that share an origin. */
+export function registrableDomain(url: string | null | undefined): string | null {
+  if (!url || !url.trim()) return null;
+  try {
+    const u = new URL(url.trim().startsWith("http") ? url.trim() : `https://${url.trim()}`);
+    return u.hostname.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------- Decision chain
@@ -410,6 +704,156 @@ export const QUERY_VARIANT_CLASSES = [
   "EXPANSION",
 ] as const;
 export type QueryVariantClass = (typeof QUERY_VARIANT_CLASSES)[number];
+
+// ------------------------------------------------------- discovery modes
+//
+// The audit's core discovery principle: two separate modes, never conflated.
+//
+//   OPPORTUNITY     — find a current buying EVENT. A tender, an award with an
+//                     open package, a vendor-registration window, a shipment.
+//   TARGET_ACCOUNT  — find structurally attractive ORGANISATIONS to qualify or
+//                     canvass. A distributor, a stockist, an EPC contractor.
+//
+// Both are worth searching for. What must never happen is target-account
+// evidence becoming a live opportunity: "this company sells pipes" is not "this
+// company is buying pipes". That single conflation is what put dealer catalogue
+// pages in the 90s in the original workbooks.
+//
+// The mode is a property of the QUERY, because it decides what the query is
+// allowed to omit. An opportunity query with no intent term finds companies; a
+// target-account query forced to carry "tender" finds the wrong companies.
+
+export const DISCOVERY_MODES = ["OPPORTUNITY", "TARGET_ACCOUNT"] as const;
+export type DiscoveryMode = (typeof DISCOVERY_MODES)[number];
+
+export const DISCOVERY_MODE_LABELS: Record<DiscoveryMode, string> = {
+  OPPORTUNITY: "Opportunity — a current buying event",
+  TARGET_ACCOUNT: "Target account — an organisation to qualify",
+};
+
+/**
+ * Which mode each variant class searches in.
+ *
+ * PRODUCT_LISTING, DISTRIBUTOR_BRANDS and HISTORICAL look for organisations and
+ * past behaviour, not live demand. HIRING is deliberately TARGET_ACCOUNT too: a
+ * job advert says a company is growing, which is an account signal, not a
+ * purchase — treating it as intent is exactly the inference the audit rejects.
+ */
+export const DISCOVERY_MODE_BY_VARIANT_CLASS: Record<QueryVariantClass, DiscoveryMode> = {
+  ANNOUNCEMENT: "OPPORTUNITY",
+  APPROVAL: "OPPORTUNITY",
+  CONSULTANT_APPOINTMENT: "OPPORTUNITY",
+  CONTRACTOR_AWARD: "OPPORTUNITY",
+  CONSTRUCTION_PROGRESS: "OPPORTUNITY",
+  ROOFING_MEP: "OPPORTUNITY",
+  PROCUREMENT: "OPPORTUNITY",
+  VENDOR_REGISTRATION: "OPPORTUNITY",
+  EXPANSION: "OPPORTUNITY",
+  MAINTENANCE: "OPPORTUNITY",
+  HIRING: "TARGET_ACCOUNT",
+  HISTORICAL: "TARGET_ACCOUNT",
+  PRODUCT_LISTING: "TARGET_ACCOUNT",
+  DISTRIBUTOR_BRANDS: "TARGET_ACCOUNT",
+};
+
+export function discoveryModeFor(variantClass: string | null | undefined): DiscoveryMode {
+  const mode = DISCOVERY_MODE_BY_VARIANT_CLASS[variantClass as QueryVariantClass];
+  // An unrecognised class is treated as opportunity discovery, so a new class
+  // must earn its intent terms rather than silently skipping them.
+  return mode ?? "OPPORTUNITY";
+}
+
+// ------------------------------------------------- source role capability
+//
+// The audit's source table, encoded: what each family of source is FOR, and
+// whether it can independently prove a live buying intent.
+//
+// This exists because the question was previously answered incidentally — by
+// which signal type an extractor happened to assign. A directory page whose
+// extraction labelled it PROCUREMENT_NOTICE slipped through, because nothing
+// asked whether a directory can prove a procurement event at all. It cannot.
+
+export type IntentCapability = "YES" | "CONDITIONAL" | "NO";
+
+export interface SourceRoleCapability {
+  /** What this family of source is legitimately used for. */
+  use: string;
+  /** Can it, on its own, establish that someone is buying now? */
+  provesIntent: IntentCapability;
+  /** When CONDITIONAL, what has to also be true. */
+  condition?: string;
+}
+
+export const SOURCE_ROLE_CAPABILITY: Record<SourceRole, SourceRoleCapability> = {
+  OFFICIAL: {
+    use: "Opportunity evidence — official tender, NIT, BOQ, RFQ or award",
+    provesIntent: "YES",
+  },
+  PROJECT_OWNER: {
+    use: "Opportunity or route evidence — the buyer's or owner's own procurement page",
+    provesIntent: "YES",
+  },
+  TRADE_PRESS: {
+    use: "Discovery and corroboration",
+    provesIntent: "CONDITIONAL",
+    condition: "must establish an addressable scope and a procurement stage, not merely that a project exists",
+  },
+  AGGREGATOR: {
+    use: "Discovery only",
+    provesIntent: "NO",
+  },
+  DIRECTORY: {
+    use: "Account universe and contact route",
+    provesIntent: "NO",
+  },
+  MARKETPLACE: {
+    use: "Account universe and contact route",
+    provesIntent: "NO",
+  },
+  SOCIAL: {
+    use: "Discovery and corroboration",
+    provesIntent: "CONDITIONAL",
+    condition: "only an explicit, verified buyer request counts",
+  },
+  DOC_HOST: {
+    use: "Carries a document whose authority depends on who published it",
+    provesIntent: "CONDITIONAL",
+    condition: "the document's issuing authority must be established independently of the host",
+  },
+  UNKNOWN: {
+    use: "Unclassified — treated as unable to support a claim",
+    provesIntent: "NO",
+  },
+};
+
+/** Roles that can never, alone, establish that someone is buying. */
+export function canProveIntentAlone(role: SourceRole | null | undefined): boolean {
+  if (!role) return false;
+  return SOURCE_ROLE_CAPABILITY[role]?.provesIntent === "YES";
+}
+
+/** Roles whose entire contribution is account universe or contact route. */
+export function isAccountUniverseRole(role: SourceRole | null | undefined): boolean {
+  if (!role) return true;
+  return SOURCE_ROLE_CAPABILITY[role]?.provesIntent === "NO";
+}
+
+/**
+ * Roles POSITIVELY identified as account-universe sources.
+ *
+ * Deliberately excludes UNKNOWN, which is a different statement: "we could not
+ * classify this host" is not "we know this is a directory". A live run made the
+ * difference concrete — a WAPCOS tender PDF (a Jal Shakti PSU, on a `.co.in`
+ * host the generic patterns do not recognise) was graded UNKNOWN and capped as
+ * though it were a marketplace listing.
+ *
+ * An unclassified source is already handled, and more proportionately, by
+ * CAP_SINGLE_WEAK_SOURCE and by its Tier-4 weighting. Conflating the two makes
+ * the cap punish the wrong thing.
+ */
+export function isKnownAccountUniverseRole(role: SourceRole | null | undefined): boolean {
+  return role === "DIRECTORY" || role === "MARKETPLACE" || role === "AGGREGATOR";
+}
 
 export const QUERY_VARIANT_CLASS_LABELS: Record<QueryVariantClass, string> = {
   ANNOUNCEMENT: "Project announcement",
@@ -500,6 +944,11 @@ export const PRODUCT_CATEGORIES = [
   "NFT hydroponic channels",
   "Plant and sapling guards",
   "Siphonic roof drainage systems",
+  // Previously unrepresentable, so neither tender matching nor ProductOpportunity
+  // rows could name them.
+  "PLB ducts",
+  "MDPE gas distribution pipes",
+  "Column/casing pipes",
 ] as const;
 
 export const PRIORITY_STATES = [
@@ -633,7 +1082,9 @@ export const MESSAGE_TYPE_LABELS: Record<MessageType, string> = {
   FOLLOW_UP: "Follow-up Message",
 };
 
-export const CONNECTOR_TOOLS = ["TAVILY", "FIRECRAWL", "LLM", "CLAY", "APOLLO", "NIMBLE"] as const;
+// TENDER_PORTAL is its own tool so tender fetches are not accounted as Tavily
+// searches — that would inflate Tavily's call count and distort cost-per-lead.
+export const CONNECTOR_TOOLS = ["TAVILY", "FIRECRAWL", "LLM", "CLAY", "APOLLO", "NIMBLE", "TENDER_PORTAL"] as const;
 export type ConnectorTool = (typeof CONNECTOR_TOOLS)[number];
 
 // Settings keys + defaults (spec-mandated credit controls)
@@ -652,7 +1103,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   minScoreForLlm: "30",
   minScoreForClay: "75",
   minScoreForApollo: "85",
-  maxQueryVariantsPerRun: "4",
+  maxQueryVariantsPerRun: "6",
   // LLM prequalification prefilter (Phase 1): a cheap Claude call on the Tavily
   // title+snippet of every keyword-prequalified result decides buyer-vs-seller /
   // demand-vs-mention before any Firecrawl credit is spent. It has its OWN daily
@@ -1016,7 +1467,7 @@ export const EVENT_LEAD_SOURCE_LABELS: Record<EventLeadSource, string> = {
 };
 
 // ------------------------------------------------ Web collectors (Phase 5)
-export const COLLECTOR_TYPES = ["TAVILY", "FIRECRAWL", "SCRAPY", "PARSEHUB", "RSS", "CSV_API", "MANUAL"] as const;
+export const COLLECTOR_TYPES = ["TAVILY", "FIRECRAWL", "SCRAPY", "PARSEHUB", "RSS", "CSV_API", "MANUAL", "DEALER_LOCATOR"] as const;
 export type CollectorType = (typeof COLLECTOR_TYPES)[number];
 
 export const COLLECTOR_TYPE_LABELS: Record<CollectorType, string> = {
@@ -1026,6 +1477,7 @@ export const COLLECTOR_TYPE_LABELS: Record<CollectorType, string> = {
   PARSEHUB: "ParseHub job",
   RSS: "RSS feed",
   CSV_API: "CSV / API import",
+  DEALER_LOCATOR: "Competitor dealer locator",
   MANUAL: "Manual submission",
 };
 
