@@ -11,8 +11,8 @@
   "caseCount": 150,
   "scoreDistribution": {
     "0-19": 39,
-    "20-39": 108,
-    "40-59": 3,
+    "20-39": 87,
+    "40-59": 24,
     "60-74": 0,
     "75-84": 0,
     "85-100": 0
@@ -35,11 +35,13 @@
   },
   "humanReview": {
     "reportable": false,
-    "humanLabelCount": 0,
+    "humanLabelCount": 150,
     "positives": 0,
-    "negatives": 0,
-    "reason": "Not enough human labels to report precision or recall: 0/25 confirmed positives, 0/75 confirmed negatives. Run \"npm run benchmark:label -- export\".",
-    "reviewers": []
+    "negatives": 150,
+    "reason": "Not enough human labels to report precision or recall: 0/25 confirmed positives. Run \"npm run benchmark:label -- export\".",
+    "reviewers": [
+      "Ahan Agarwal"
+    ]
   },
   "tierACount": 0,
   "tierAorBCount": 0,
@@ -60,7 +62,7 @@
     "CAP_AGGREGATOR_UNVERIFIED": 31,
     "CAP_SINGLE_WEAK_SOURCE": 136,
     "CAP_NO_ACTION_ROUTE": 66,
-    "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY": 125,
+    "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY": 31,
     "CAP_NO_PRODUCT_EVIDENCE": 44,
     "CAP_UNKNOWN_SIGNAL_DATE": 99,
     "CAP_PRODUCT_LISTING_NO_DEMAND": 54,
@@ -198,8 +200,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -330,8 +331,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -464,8 +464,7 @@
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -495,8 +494,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -526,8 +524,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -557,8 +554,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -588,8 +584,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -619,8 +614,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -652,8 +646,7 @@
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -683,8 +676,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -714,8 +706,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -745,8 +736,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -778,8 +768,7 @@
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -809,8 +798,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -841,8 +829,7 @@
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -905,8 +892,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -938,8 +924,7 @@
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -971,8 +956,7 @@
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -1034,8 +1018,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -1067,8 +1050,7 @@
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -1098,8 +1080,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -1129,8 +1110,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -1160,8 +1140,7 @@
       "caps": [
         "CAP_EXPIRED_TENDER",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -1351,8 +1330,7 @@
       ],
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -1402,8 +1380,7 @@
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -1534,8 +1511,7 @@
       ],
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -1663,8 +1639,7 @@
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -1964,7 +1939,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "omsreegroup.com",
       "oldScore": 100,
-      "newScore": 35,
+      "newScore": 38,
       "uncapped": 38,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -1978,8 +1953,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2019,7 +1993,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "shardapipes.co.in",
       "oldScore": 100,
-      "newScore": 35,
+      "newScore": 42,
       "uncapped": 42,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -2033,8 +2007,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2047,7 +2020,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "universalmincon.com",
       "oldScore": 100,
-      "newScore": 35,
+      "newScore": 38,
       "uncapped": 38,
       "leadClass": "RESEARCH_ONLY",
       "gatesPassed": 5,
@@ -2059,8 +2032,7 @@
       ],
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2088,8 +2060,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2102,7 +2073,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "kediapolymer.co.in",
       "oldScore": 100,
-      "newScore": 35,
+      "newScore": 42,
       "uncapped": 42,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -2116,8 +2087,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2144,8 +2114,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2185,7 +2154,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "tirupatiplasto.in",
       "oldScore": 100,
-      "newScore": 35,
+      "newScore": 38,
       "uncapped": 38,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -2199,8 +2168,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2226,8 +2194,7 @@
       ],
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -2285,8 +2252,7 @@
       ],
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2326,7 +2292,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "nirmaanpipes.com",
       "oldScore": 100,
-      "newScore": 35,
+      "newScore": 38,
       "uncapped": 38,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 2,
@@ -2342,8 +2308,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -2356,7 +2321,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "taherbrothers.co.in",
       "oldScore": 100,
-      "newScore": 35,
+      "newScore": 38,
       "uncapped": 38,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -2370,8 +2335,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2396,8 +2360,7 @@
       ],
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2482,8 +2445,7 @@
         "CAP_GENERIC_PROJECT_NEWS",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2512,8 +2474,7 @@
         "CAP_GENERIC_PROJECT_NEWS",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2543,8 +2504,7 @@
         "CAP_GENERIC_PROJECT_NEWS",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2557,7 +2517,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "batleehousingsolution.com",
       "oldScore": 98,
-      "newScore": 35,
+      "newScore": 38,
       "uncapped": 38,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -2571,8 +2531,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2597,8 +2556,7 @@
       ],
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2628,8 +2586,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2657,8 +2614,7 @@
         "CAP_GENERIC_PROJECT_NEWS",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2687,8 +2643,7 @@
         "CAP_GENERIC_PROJECT_NEWS",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2718,8 +2673,7 @@
         "CAP_GENERIC_PROJECT_NEWS",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -2775,8 +2729,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2789,7 +2742,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "finolexpipes.com",
       "oldScore": 91,
-      "newScore": 35,
+      "newScore": 42,
       "uncapped": 42,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -2803,8 +2756,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2829,8 +2781,7 @@
       ],
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2843,7 +2794,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "indiacustomercare.com",
       "oldScore": 90,
-      "newScore": 35,
+      "newScore": 42,
       "uncapped": 42,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -2857,8 +2808,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2898,7 +2848,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "supreme.co.in",
       "oldScore": 88,
-      "newScore": 35,
+      "newScore": 42,
       "uncapped": 42,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -2912,8 +2862,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2940,8 +2889,7 @@
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -2997,8 +2945,7 @@
         "CAP_GENERIC_PROJECT_NEWS",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3011,7 +2958,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "authoriseddealer.com",
       "oldScore": 80,
-      "newScore": 35,
+      "newScore": 37,
       "uncapped": 37,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 1,
@@ -3029,8 +2976,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -3061,8 +3007,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3093,8 +3038,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -3124,8 +3068,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3138,7 +3081,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "fusionpipes.com",
       "oldScore": 77,
-      "newScore": 35,
+      "newScore": 37,
       "uncapped": 37,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 3,
@@ -3154,8 +3097,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3184,8 +3126,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3198,7 +3139,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "rnmarketing.in",
       "oldScore": 77,
-      "newScore": 35,
+      "newScore": 37,
       "uncapped": 37,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 3,
@@ -3214,8 +3155,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3228,7 +3168,7 @@
       "market": "DOMESTIC",
       "sourceDomain": "kedia-polymer.com",
       "oldScore": 77,
-      "newScore": 35,
+      "newScore": 37,
       "uncapped": 37,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 2,
@@ -3245,8 +3185,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -3275,8 +3214,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3364,8 +3302,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_ACTION_ROUTE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_ACTION_ROUTE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -3395,8 +3332,7 @@
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3435,7 +3371,7 @@
       "market": "EXPORT",
       "sourceDomain": "maazlanka.com",
       "oldScore": 88,
-      "newScore": 35,
+      "newScore": 54,
       "uncapped": 60,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -3449,8 +3385,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -3463,7 +3398,7 @@
       "market": "EXPORT",
       "sourceDomain": "davisandshirtliff.com",
       "oldScore": 83,
-      "newScore": 35,
+      "newScore": 53,
       "uncapped": 53,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -3477,8 +3412,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3491,7 +3425,7 @@
       "market": "EXPORT",
       "sourceDomain": "kshamadevigroup.com",
       "oldScore": 81,
-      "newScore": 35,
+      "newScore": 51,
       "uncapped": 51,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -3505,8 +3439,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -3519,7 +3452,7 @@
       "market": "EXPORT",
       "sourceDomain": "aquahubkenya.co.ke",
       "oldScore": 78,
-      "newScore": 35,
+      "newScore": 43,
       "uncapped": 43,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 5,
@@ -3531,8 +3464,7 @@
       ],
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.56,
       "hasUsableDate": true,
@@ -3599,7 +3531,7 @@
       "market": "EXPORT",
       "sourceDomain": "yellow.co.ke",
       "oldScore": 88,
-      "newScore": 35,
+      "newScore": 52,
       "uncapped": 52,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 6,
@@ -3610,8 +3542,7 @@
       ],
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.62,
       "hasUsableDate": true,
@@ -3677,7 +3608,7 @@
       "market": "EXPORT",
       "sourceDomain": "mohamedi.co.ke",
       "oldScore": 73,
-      "newScore": 35,
+      "newScore": 43,
       "uncapped": 43,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 3,
@@ -3693,8 +3624,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -3707,7 +3637,7 @@
       "market": "EXPORT",
       "sourceDomain": "oparuae.com",
       "oldScore": 88,
-      "newScore": 35,
+      "newScore": 51,
       "uncapped": 51,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 3,
@@ -3722,8 +3652,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -3736,7 +3665,7 @@
       "market": "EXPORT",
       "sourceDomain": "crescotrading.com",
       "oldScore": 86,
-      "newScore": 35,
+      "newScore": 39,
       "uncapped": 56,
       "leadClass": "RESEARCH_ONLY",
       "gatesPassed": 5,
@@ -3750,8 +3679,7 @@
         "CAP_RECONSTRUCTED_SOURCE",
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3764,7 +3692,7 @@
       "market": "EXPORT",
       "sourceDomain": "not preserved in chat",
       "oldScore": 82,
-      "newScore": 35,
+      "newScore": 53,
       "uncapped": 53,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 5,
@@ -3777,8 +3705,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3791,7 +3718,7 @@
       "market": "EXPORT",
       "sourceDomain": "not preserved in chat",
       "oldScore": 80,
-      "newScore": 35,
+      "newScore": 51,
       "uncapped": 51,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 5,
@@ -3804,8 +3731,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3818,7 +3744,7 @@
       "market": "EXPORT",
       "sourceDomain": "not preserved in chat",
       "oldScore": 78,
-      "newScore": 35,
+      "newScore": 43,
       "uncapped": 43,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 5,
@@ -3832,8 +3758,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3846,7 +3771,7 @@
       "market": "EXPORT",
       "sourceDomain": "not preserved in chat",
       "oldScore": 76,
-      "newScore": 35,
+      "newScore": 37,
       "uncapped": 37,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -3861,8 +3786,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3875,7 +3799,7 @@
       "market": "EXPORT",
       "sourceDomain": "not preserved in chat",
       "oldScore": 75,
-      "newScore": 35,
+      "newScore": 37,
       "uncapped": 37,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -3890,8 +3814,7 @@
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
         "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.49,
       "hasUsableDate": false,
@@ -3904,7 +3827,7 @@
       "market": "EXPORT",
       "sourceDomain": "ultimatetrading.ae",
       "oldScore": 86,
-      "newScore": 35,
+      "newScore": 51,
       "uncapped": 51,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 3,
@@ -3919,8 +3842,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -3933,7 +3855,7 @@
       "market": "EXPORT",
       "sourceDomain": "apex.ae",
       "oldScore": 85,
-      "newScore": 35,
+      "newScore": 53,
       "uncapped": 53,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 3,
@@ -3948,8 +3870,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -3962,7 +3883,7 @@
       "market": "EXPORT",
       "sourceDomain": "royalallied.ae",
       "oldScore": 84,
-      "newScore": 35,
+      "newScore": 51,
       "uncapped": 51,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 3,
@@ -3977,8 +3898,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -3991,7 +3911,7 @@
       "market": "EXPORT",
       "sourceDomain": "danitrading.ae",
       "oldScore": 82,
-      "newScore": 35,
+      "newScore": 51,
       "uncapped": 51,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -4005,8 +3925,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -4019,7 +3938,7 @@
       "market": "EXPORT",
       "sourceDomain": "almousatrade.com",
       "oldScore": 81,
-      "newScore": 35,
+      "newScore": 49,
       "uncapped": 49,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 5,
@@ -4031,8 +3950,7 @@
       ],
       "caps": [
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -4071,7 +3989,7 @@
       "market": "EXPORT",
       "sourceDomain": "woodmark.ae",
       "oldScore": 76,
-      "newScore": 35,
+      "newScore": 51,
       "uncapped": 51,
       "leadClass": "STRATEGIC_ACCOUNT_TO_QUALIFY",
       "gatesPassed": 4,
@@ -4085,8 +4003,7 @@
       "caps": [
         "CAP_PRODUCT_LISTING_NO_DEMAND",
         "CAP_UNKNOWN_SIGNAL_DATE",
-        "CAP_SINGLE_WEAK_SOURCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_SINGLE_WEAK_SOURCE"
       ],
       "evidenceConfidence": 0.43,
       "hasUsableDate": false,
@@ -4148,8 +4065,7 @@
       "caps": [
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.38,
       "hasUsableDate": true,
@@ -4212,8 +4128,7 @@
       "caps": [
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.44,
       "hasUsableDate": true,
@@ -4244,8 +4159,7 @@
       "caps": [
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.44,
       "hasUsableDate": true,
@@ -4277,8 +4191,7 @@
       "caps": [
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.38,
       "hasUsableDate": true,
@@ -4310,8 +4223,7 @@
       "caps": [
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.38,
       "hasUsableDate": true,
@@ -4342,8 +4254,7 @@
       "caps": [
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.38,
       "hasUsableDate": true,
@@ -4373,8 +4284,7 @@
       "caps": [
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.44,
       "hasUsableDate": true,
@@ -4404,8 +4314,7 @@
       "caps": [
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.44,
       "hasUsableDate": true,
@@ -4436,8 +4345,7 @@
       "caps": [
         "CAP_SINGLE_WEAK_SOURCE",
         "CAP_NO_ACTION_ROUTE",
-        "CAP_NO_PRODUCT_EVIDENCE",
-        "CAP_ACCOUNT_UNIVERSE_SOURCE_ONLY"
+        "CAP_NO_PRODUCT_EVIDENCE"
       ],
       "evidenceConfidence": 0.38,
       "hasUsableDate": true,
