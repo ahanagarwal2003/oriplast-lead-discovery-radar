@@ -74,6 +74,39 @@ export const LEAD_ENGINE_LABELS: Record<LeadEngineType, string> = {
   EPC_CONTRACTOR: "EPC & Contractor Awards",
 };
 
+/**
+ * Engines that web search cannot supply, and must therefore not run on a
+ * schedule.
+ *
+ * Measured, not assumed. The fourteen-engine retrieval evaluation
+ * (`reports/ENGINE_RETRIEVAL_EVAL.md`, 2026-07-29) ran each engine against the
+ * geography and buyer its own signal pack names. These four returned **zero**
+ * usable results from six each: everything retrieved was a competitor's
+ * catalogue, a marketplace listing or a blog. The four newest engines, hunting
+ * the same web with the same machinery, prequalified 60% — so this is a property
+ * of what is published, not of the queries.
+ *
+ * They are NOT deleted, for two reasons. Ori-Plast sells these products, and a
+ * missing engine type would read as "this product line does not matter" while
+ * also orphaning every historical record that carries it. And the finding is
+ * "the indexed web does not carry this demand", which a directory import, a
+ * trade-association list, a field visit or a dealer locator can still answer.
+ *
+ * A human may still run one by hand. What stops is unattended spend: roughly 48
+ * Tavily credits per sweep buying nothing but competitors' own websites.
+ */
+export const ENGINES_WITHOUT_WEB_SUPPLY: Partial<Record<LeadEngineType, string>> = {
+  RECURRING_ACCOUNT: "0 of 6 usable. Dealers and distributors do not publish restocking; this demand is known from sales history and field visits, not search.",
+  HYDROPONICS: "0 of 6 usable. Returns hobby growing kits and equipment sellers — commercial polyhouse procurement is not published on the indexed web.",
+  PLANT_GUARD: "0 of 6 usable. Tea and afforestation guard procurement runs through estate and forest-department channels, not the open web.",
+  SUCTION_HOSE: "0 of 6 usable. A dealer-stocked commodity — every result was a seller's own catalogue. Belongs to the dealer channel, not opportunity discovery.",
+};
+
+/** Should the scheduler run this engine unattended? */
+export function hasWebSupply(engine: string | null | undefined): boolean {
+  return !engine || !(engine in ENGINES_WITHOUT_WEB_SUPPLY);
+}
+
 // ------------------------------------------------------------- Priority bands
 
 export const PRIORITY_BANDS = ["IMMEDIATE_HOT", "HOT", "QUALIFIED_NURTURE", "WATCHLIST", "REJECT"] as const;

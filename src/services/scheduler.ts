@@ -21,7 +21,7 @@
 // is NEVER triggered here — it remains an explicit human approval.
 
 import { prisma } from "@/lib/prisma";
-import { RECURRENCE_INTERVAL_DAYS, RECURRENCE_VALUES, type Recurrence } from "@/lib/constants";
+import { ENGINES_WITHOUT_WEB_SUPPLY, RECURRENCE_INTERVAL_DAYS, RECURRENCE_VALUES, type LeadEngineType, type Recurrence } from "@/lib/constants";
 import { getSettingInt } from "@/lib/settings";
 import { runCampaign, extractSource, convertToLead } from "./pipeline";
 import { withLock } from "./creditReservation";
@@ -203,6 +203,9 @@ export type ScheduledRunResult = {
   resultCount: number;
   error: string | null;
   qualification: QualificationSummary | null;
+  /** Set when the campaign was due but deliberately not run. Distinct from a
+   *  failure: nothing went wrong and nothing needs fixing. */
+  skipped?: string;
 };
 
 // Run every due campaign end to end. One failure never aborts the batch.
@@ -223,6 +226,30 @@ async function runDueCampaignsUnlocked(now: Date, holder: string) {
   const qualifyLimit = await getSettingInt("maxFirecrawlPagesPerCampaign");
 
   for (const c of due) {
+    // Four engines return nothing the indexed web can supply — measured, see
+    // ENGINES_WITHOUT_WEB_SUPPLY. Running them unattended buys competitors' own
+    // catalogues at ~2 Tavily credits a search. Skipping is announced rather
+    // than silent, and per campaign rather than as a total, so a campaign that
+    // stopped producing is visible instead of merely absent.
+    //
+    // `lastRunAt` is deliberately NOT advanced: the campaign stays due, so
+    // re-enabling the engine resumes it immediately rather than after an
+    // interval of silence.
+    const noWebSupply = ENGINES_WITHOUT_WEB_SUPPLY[c.engineType as LeadEngineType];
+    if (noWebSupply) {
+      results.push({
+        campaignId: c.id,
+        name: c.name,
+        runId: "",
+        ok: true,
+        resultCount: 0,
+        error: null,
+        qualification: null,
+        skipped: `${c.engineType} is not run on a schedule: ${noWebSupply} Run it by hand if you want to check again.`,
+      });
+      continue;
+    }
+
     // A second lock per campaign. The tick lock stops two ticks overlapping;
     // this stops a tick colliding with a manual run of the same campaign,
     // which the tick lock knows nothing about.
@@ -290,7 +317,11 @@ async function runDueCampaignsUnlocked(now: Date, holder: string) {
     ok: true as const,
     ranAt: now.toISOString(),
     dueCount: due.length,
-    ranCount: results.filter((r) => r.ok).length,
+    // A skipped campaign carries ok:true because nothing went wrong, so it must
+    // be excluded here — counting it as a run would report spend and coverage
+    // that never happened.
+    ranCount: results.filter((r) => r.ok && !r.skipped).length,
+    skippedCount: results.filter((r) => r.skipped).length,
     results,
     // Leading with the business outcome, not the row count. Zero Tier A is a
     // legitimate and common answer; the per-stage notes say where things

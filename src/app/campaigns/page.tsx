@@ -5,7 +5,7 @@ import { PageTitle, SectionTitle, Table, Td } from "@/components/Table";
 import { ActionButton } from "@/components/ActionButton";
 import { CampaignForm } from "@/components/CampaignForm";
 import { ScheduleControl } from "@/components/ScheduleControl";
-import { CAMPAIGN_TYPE_LABELS, RECURRENCE_INTERVAL_DAYS, type CampaignType, type Recurrence } from "@/lib/constants";
+import { CAMPAIGN_TYPE_LABELS, ENGINES_WITHOUT_WEB_SUPPLY, RECURRENCE_INTERVAL_DAYS, type CampaignType, type LeadEngineType, type Recurrence } from "@/lib/constants";
 
 // Next scheduled run for a recurring campaign (null = not recurring).
 function nextRunLabel(recurrence: string | null, lastRunAt: Date | null): string | null {
@@ -73,6 +73,17 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
             <Td className="text-xs">
               <ScheduleControl campaignId={c.id} recurrence={c.recurrence} />
               {(() => {
+                // A campaign on an engine the web cannot supply stays schedulable
+                // and stays due — the scheduler just declines to spend on it. Say
+                // so here, or "Due now" that never runs reads as a broken cron.
+                const noWebSupply = ENGINES_WITHOUT_WEB_SUPPLY[c.engineType as LeadEngineType];
+                if (noWebSupply && c.recurrence) {
+                  return (
+                    <div className="mt-0.5 text-amber-600" title={noWebSupply}>
+                      Not run on a schedule — web search returns no buyers for this engine. Use “Run now” to check again.
+                    </div>
+                  );
+                }
                 const nr = nextRunLabel(c.recurrence, c.lastRunAt);
                 return nr ? <div className={`mt-0.5 ${nr === "Due now" ? "text-amber-600" : "text-slate-400"}`}>Next: {nr}</div> : null;
               })()}

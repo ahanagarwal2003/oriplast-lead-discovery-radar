@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { isDue, withinWindow } from "../scheduler";
+import { ENGINES_WITHOUT_WEB_SUPPLY, hasWebSupply, LEAD_ENGINE_LABELS, LEAD_ENGINE_TYPES, type LeadEngineType } from "@/lib/constants";
 
 const SCHEDULER = readFileSync(join(process.cwd(), "src/services/scheduler.ts"), "utf8");
 
@@ -118,5 +119,66 @@ describe("a scheduled run completes the funnel", () => {
   it("reports per-stage diagnostics rather than a bare count", () => {
     expect(SCHEDULER).toMatch(/notes: string\[\]/);
     expect(SCHEDULER).toMatch(/qualification\.notes\.unshift/);
+  });
+});
+
+describe("engines the web cannot supply are not run unattended", () => {
+  // The fourteen-engine retrieval evaluation measured these four returning zero
+  // usable results from six each, while the newest five prequalified 60% on the
+  // same machinery. Running them on a cron buys competitors' own catalogues.
+
+  it("names the four measured engines, with the reason attached to each", () => {
+    for (const engine of ["RECURRING_ACCOUNT", "HYDROPONICS", "PLANT_GUARD", "SUCTION_HOSE"]) {
+      expect(ENGINES_WITHOUT_WEB_SUPPLY, engine).toHaveProperty(engine);
+      // A bare list would decay into folklore. The reason has to travel with it.
+      expect(ENGINES_WITHOUT_WEB_SUPPLY[engine as LeadEngineType], engine).toMatch(/0 of 6 usable/);
+    }
+  });
+
+  it("leaves the productive engines alone", () => {
+    // Especially the five newest: they are the ones carrying the results, and a
+    // over-broad list here would silently switch off the best of the fleet.
+    for (const engine of ["PLB_DUCT", "EPC_CONTRACTOR", "HDPE_MDPE", "SWR_DRAINAGE", "BOREWELL_SYSTEMS", "PVCO", "DOMESTIC_PROJECT", "EXPORT_BUYER"]) {
+      expect(hasWebSupply(engine), engine).toBe(true);
+    }
+    expect(hasWebSupply("HYDROPONICS")).toBe(false);
+  });
+
+  it("treats an unknown or absent engine as runnable", () => {
+    // Fail open: a new engine must not be switched off by forgetting to list it.
+    expect(hasWebSupply("SOME_NEW_ENGINE")).toBe(true);
+    expect(hasWebSupply(null)).toBe(true);
+  });
+
+  it("keeps them defined, because the product lines still exist", () => {
+    // Deleting the engine type would orphan every historical record carrying it
+    // and read as "Ori-Plast stopped selling suction hose". The finding is about
+    // the channel, not the product.
+    for (const engine of Object.keys(ENGINES_WITHOUT_WEB_SUPPLY)) {
+      expect(LEAD_ENGINE_TYPES, engine).toContain(engine);
+      expect(LEAD_ENGINE_LABELS[engine as LeadEngineType], engine).toBeTruthy();
+    }
+  });
+
+  it("skips them in the scheduler rather than filtering them out of due", () => {
+    // Filtering inside dueCampaigns would make the skip invisible: the campaign
+    // would simply stop appearing, which reads as a broken cron.
+    expect(SCHEDULER).toMatch(/ENGINES_WITHOUT_WEB_SUPPLY\[c\.engineType/);
+    expect(SCHEDULER).toMatch(/skipped: `\$\{c\.engineType\}/);
+  });
+
+  it("does not count a skip as a run", () => {
+    // A skip carries ok:true because nothing went wrong. Counting it would
+    // report coverage and spend that never happened.
+    expect(SCHEDULER).toMatch(/ranCount: results\.filter\(\(r\) => r\.ok && !r\.skipped\)/);
+    expect(SCHEDULER).toMatch(/skippedCount:/);
+  });
+
+  it("does not advance lastRunAt, so re-enabling resumes immediately", () => {
+    // The skip path `continue`s before runCampaign, which is what writes
+    // lastRunAt. Asserted as an absence of any write on that path.
+    const skipBlock = SCHEDULER.slice(SCHEDULER.indexOf("const noWebSupply"), SCHEDULER.indexOf("// A second lock per campaign"));
+    expect(skipBlock).toContain("continue;");
+    expect(skipBlock).not.toContain("lastRunAt");
   });
 });
