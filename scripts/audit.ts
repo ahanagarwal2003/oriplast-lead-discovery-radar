@@ -229,8 +229,20 @@ async function main() {
   check("Account propensity scores within 0–100", badAccountProp === 0, badAccountProp ? `${badAccountProp} out of range` : undefined);
 
   // 15. v3 Phase 8 — regression model gate
+  // Two invariants, deliberately separate. More than one active model makes a
+  // propensity score ambiguous about which model produced it, so that is always
+  // a defect. Zero active models is NOT — a freshly migrated database has none
+  // until `ensureRuleModel` upserts the rule model on the first recompute, and
+  // asserting otherwise fails any unseeded database (CI's, for one) for holding
+  // a state the code is designed to reach. It becomes a defect only once a
+  // score exists that no active model can account for.
   const activeModels = await prisma.propensityModel.count({ where: { isActive: true } });
-  check("Exactly one active propensity model", activeModels === 1, `${activeModels} active`);
+  check("At most one active propensity model", activeModels <= 1, `${activeModels} active`);
+  check(
+    "Scored accounts have an active propensity model",
+    propAccounts.length === 0 || activeModels === 1,
+    `${propAccounts.length} scored account(s), ${activeModels} active`,
+  );
   // A LOGISTIC model must never be active without an adequate training set.
   const activeLogistic = await prisma.propensityModel.findFirst({ where: { isActive: true, modelType: "LOGISTIC" } });
   const logisticUndertrained = activeLogistic && activeLogistic.trainingRecordCount < 200;
