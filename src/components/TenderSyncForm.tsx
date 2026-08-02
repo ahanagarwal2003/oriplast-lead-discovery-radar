@@ -30,9 +30,17 @@ const MODE_STYLES: Record<string, string> = {
 
 export function TenderSyncForm({ sources }: { sources: TenderSourceView[] }) {
   const router = useRouter();
-  const [sourceKey, setSourceKey] = useState(sources[0]?.key ?? "");
+  // Open on a source that can actually yield a live tender. data.gov.in sorts
+  // first and is a configured LIVE_API, so it used to be the landing tab — but
+  // its catalog carries statistics, not notices (see TENDER_SOURCES), and its
+  // form shows only a dataset id. Landing there presents no import control at
+  // all, which reads as the import being broken rather than the wrong tab.
+  const [sourceKey, setSourceKey] = useState(
+    sources.find((s) => s.effective === "IMPORTED")?.key ?? sources[0]?.key ?? ""
+  );
   const [resourceId, setResourceId] = useState("");
   const [payload, setPayload] = useState("");
+  const [fileName, setFileName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +50,32 @@ export function TenderSyncForm({ sources }: { sources: TenderSourceView[] }) {
   const isLive = mode === "LIVE_API";
   const isImport = mode === "IMPORTED" || mode === "CRAWLED";
   const looksXml = payload.trimStart().startsWith("<");
+
+  // A portal export arrives as a file far more often than as something worth
+  // selecting and copying, and a 300-row CSV is unpleasant to paste. The file is
+  // read in the browser and lands in the same `payload` the textarea feeds, so
+  // the request shape and the server route are unchanged.
+  async function chooseFile(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    setMessage(null);
+
+    // A workbook is binary; reading it as text yields zip noise that would be
+    // parsed as a CSV with no recognisable columns. Say what to do instead —
+    // this is the same trap the labelling worksheet round trip hit.
+    if (/\.xlsx?$/i.test(file.name)) {
+      setError(`${file.name} is an Excel workbook. Open it and use File → Save As → CSV, then choose the .csv here.`);
+      return;
+    }
+
+    const text = await file.text();
+    if (!text.trim()) {
+      setError(`${file.name} is empty.`);
+      return;
+    }
+    setPayload(text);
+    setFileName(file.name);
+  }
 
   async function submit() {
     setBusy(true);
@@ -131,9 +165,33 @@ export function TenderSyncForm({ sources }: { sources: TenderSourceView[] }) {
 
       {isImport && (
         <div>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <label className="cursor-pointer rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400">
+              Choose CSV or XML file
+              <input
+                type="file"
+                accept=".csv,.xml,.txt,text/csv,text/xml,application/xml"
+                className="hidden"
+                onChange={(e) => {
+                  void chooseFile(e.target.files?.[0]);
+                  // Clear the input so re-picking the same file fires onChange again.
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {fileName && (
+              <span className="text-[11px] text-slate-500">
+                {fileName} — {payload.split(/\r?\n/).filter((l) => l.trim()).length - 1} data row(s)
+              </span>
+            )}
+            <span className="text-[11px] text-slate-400">or paste below</span>
+          </div>
           <textarea
             value={payload}
-            onChange={(e) => setPayload(e.target.value)}
+            onChange={(e) => {
+              setPayload(e.target.value);
+              setFileName(null);
+            }}
             rows={5}
             placeholder={"Paste the CSV or XML exported from the portal.\nExpected columns: Tender Reference Number, Tender Title, Organisation Chain, Bid Submission End Date, Tender Value…"}
             className="w-full rounded border border-slate-300 px-2 py-1.5 font-mono text-[11px]"
