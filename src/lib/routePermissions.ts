@@ -107,6 +107,12 @@ export const ROUTE_PERMISSIONS: Record<string, Partial<Record<"GET" | "POST" | "
 
   // ---- Data out, and the rules themselves ---------------------------------
   export: { POST: { access: ["export:all"], note: "No per-lead ownership exists yet, so any export is a full export." } },
+  "source-review/export": {
+    POST: {
+      access: ["export:all"],
+      note: "Read-only report of the review queue. Same permission as any other export: it carries every discovered URL and snippet, which is the whole pipeline's output regardless of who reviewed it.",
+    },
+  },
   "propensity/train": { POST: { access: ["policy:activate"] } },
   settings: { GET: { access: ["settings:manage"] }, PUT: { access: ["settings:manage"] } },
 };
