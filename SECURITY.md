@@ -93,7 +93,27 @@ numbers and personal names to booleans before being committed.
 
 ## Dependency advisories
 
-**Current state: `npm audit --omit=dev` reports 0 vulnerabilities.**
+**Current state (2026-12-05): `npm audit --omit=dev` reports 4 high, 0 critical,
+all in Prisma's own dependency chain and accepted below.**
+
+Since the last review, new advisories appeared against packages already
+installed. Next.js 15.5.22 → **15.5.29** closed the critical ones:
+unauthenticated RCE through the Image Optimization API with AVIF or SVG files
+(GHSA-2xp9-vwfh-vxw4, GHSA-2464-fhr4-w9xw) and on Windows hosts
+(GHSA-p293-qw3h-jr36). It also closed an App Router Server Actions DoS,
+SSG/ISR cache poisoning, and a cookie exposure on Edge routes. A non-forced
+`npm audit fix` moved `sharp` (libheif), `source-map-js`, `nanoid` and
+`brace-expansion` to patched versions within the existing override ranges.
+
+**Accepted: the Prisma 6 chain** (`prisma`, `@prisma/config`, `effect` ReDoS in
+`Schema.TemplateLiteral`, `deepmerge-ts` stack exhaustion). npm's only fix is
+Prisma 7, a major upgrade. Prisma is pinned to v6 on purpose: v7 drops `url`
+from the datasource block, so moving means rewriting the datasource and
+re-validating every migration. All four packages run in the Prisma CLI and
+config loader at build and migrate time, on schema and config files this repo
+controls. None of them receives request data. Revisit together with the
+SQLite → Postgres move in DEPLOYMENT.md, since that touches the datasource
+anyway.
 
 The production chain previously carried 13 advisories (12 high, 1 moderate). All
 were transitive and all were resolved by pinning the fixed versions through
