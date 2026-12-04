@@ -7,74 +7,23 @@ import { RiskBadge, ScorePill } from "@/components/badges";
 import { AgentSuggestion } from "@/components/AgentSuggestion";
 import { AgentTriageButton } from "@/components/AgentTriageButton";
 import { assessSource, type AgentAction } from "@/lib/constants";
+import { SourceReviewExportButtons } from "@/components/SourceReviewExportButtons";
+import {
+  SORTS,
+  SORT_ORDER,
+  VIEWS,
+  VIEW_ORDER,
+  resolveSort,
+  resolveView,
+  sourceReviewWhere,
+  type SortKey,
+  type ViewKey,
+} from "@/lib/sourceReviewViews";
 import type { Prisma } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 50;
-
-/**
- * Views, not raw statuses.
- *
- * The queue previously defaulted to ALL and took the first 100 of 674 rows with
- * no count and no pagination — so two thirds of it was unreachable, and most of
- * what was visible had already been decided. A reviewer opening this page wants
- * the rows still awaiting a decision, which is what "Needs review" shows.
- */
-const VIEWS = {
-  NEEDS_REVIEW: {
-    label: "Needs review",
-    hint: "Discovered results still awaiting a decision. This is the working queue.",
-    where: { processingStatus: { in: ["NEW", "EXTRACTED", "WATCHLIST"] } },
-  },
-  NEW: { label: "New", hint: "Not yet triaged.", where: { processingStatus: "NEW" } },
-  EXTRACTED: {
-    label: "Extracted",
-    hint: "Firecrawl has pulled the page; ready to convert or reject.",
-    where: { processingStatus: "EXTRACTED" },
-  },
-  WATCHLIST: { label: "Watchlist", hint: "Parked for later.", where: { processingStatus: "WATCHLIST" } },
-  RESEARCH_RESULT: {
-    label: "Research only",
-    hint: "Shelved at prequalification — kept as background research, not a lead candidate.",
-    where: { processingStatus: "RESEARCH_RESULT" },
-  },
-  SKIPPED_LOW_SCORE: {
-    label: "Low score",
-    hint: "Pre-score below the Firecrawl threshold, so no extraction credit was spent.",
-    where: { processingStatus: "SKIPPED_LOW_SCORE" },
-  },
-  REJECTED: { label: "Rejected", hint: "Already dismissed.", where: { processingStatus: "REJECTED" } },
-  CONVERTED: { label: "Converted", hint: "Already became a lead.", where: { processingStatus: "CONVERTED" } },
-  ALL: { label: "All", hint: "Everything ever discovered, decided or not.", where: {} },
-} as const satisfies Record<string, { label: string; hint: string; where: Prisma.RawSearchResultWhereInput }>;
-
-type ViewKey = keyof typeof VIEWS;
-
-/** Working queue first, archive last. */
-const VIEW_ORDER: ViewKey[] = [
-  "NEEDS_REVIEW",
-  "NEW",
-  "EXTRACTED",
-  "WATCHLIST",
-  "RESEARCH_RESULT",
-  "SKIPPED_LOW_SCORE",
-  "REJECTED",
-  "CONVERTED",
-  "ALL",
-];
-
-/** Sort orders. Chronological matters because results arrive in campaign-run
- *  batches: reviewing a run together is far easier than meeting its results
- *  scattered through a score-ranked list. */
-const SORTS = {
-  SCORE: { label: "Best first", orderBy: [{ preScore: "desc" }, { discoveredAt: "desc" }] },
-  NEWEST: { label: "Newest first", orderBy: [{ discoveredAt: "desc" }] },
-  OLDEST: { label: "Oldest first", orderBy: [{ discoveredAt: "asc" }] },
-} as const satisfies Record<string, { label: string; orderBy: Prisma.RawSearchResultOrderByWithRelationInput[] }>;
-
-type SortKey = keyof typeof SORTS;
-const SORT_ORDER: SortKey[] = ["SCORE", "NEWEST", "OLDEST"];
 
 export default async function SourceReviewPage({
   searchParams,
@@ -83,16 +32,15 @@ export default async function SourceReviewPage({
 }) {
   const params = await searchParams;
   // `status` was the original query param; keep honouring it so existing links work.
-  const requested = params.view ?? params.status ?? "NEEDS_REVIEW";
-  const view: ViewKey = requested in VIEWS ? (requested as ViewKey) : "NEEDS_REVIEW";
+  const view: ViewKey = resolveView(params.view ?? params.status);
   const page = Math.max(1, Number(params.page ?? 1) || 1);
-  const sort: SortKey = params.sort && params.sort in SORTS ? (params.sort as SortKey) : "SCORE";
+  const sort: SortKey = resolveSort(params.sort);
   const campaignId = params.campaign && params.campaign !== "ALL" ? params.campaign : null;
 
   // Campaign scope applies to the view counts too, so the numbers on the filter
   // chips describe what you are actually looking at rather than the whole table.
   const scope: Prisma.RawSearchResultWhereInput = campaignId ? { run: { campaignId } } : {};
-  const where: Prisma.RawSearchResultWhereInput = { ...VIEWS[view].where, ...scope };
+  const where: Prisma.RawSearchResultWhereInput = sourceReviewWhere(view, campaignId);
 
   const [results, total, minFirecrawl, recs, counts, campaignRows] = await Promise.all([
     prisma.rawSearchResult.findMany({
@@ -158,7 +106,19 @@ export default async function SourceReviewPage({
       <PageTitle
         title="Source Review Queue"
         subtitle={`Raw discovery results. Extract with Firecrawl (pre-score ≥ ${minFirecrawl} only), then convert good sources into leads.`}
-        actions={<AgentTriageButton queue="SOURCE_REVIEW" />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <SourceReviewExportButtons
+              view={view}
+              viewLabel={VIEWS[view].label}
+              campaignId={campaignId}
+              campaignLabel={activeCampaign?.name ?? null}
+              sort={sort}
+              rowCount={total}
+            />
+            <AgentTriageButton queue="SOURCE_REVIEW" />
+          </div>
+        }
       />
 
       <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-3">
